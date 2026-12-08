@@ -1,3 +1,5 @@
+#include "seadsa/OrdinaryValueFlow.hh"
+
 ///
 // seadsda -- Print heap graphs and call graph computed by sea-dsa
 ///
@@ -103,6 +105,16 @@ static std::string withDir(const std::string &outdir, const std::string &path) {
   return path;
 }
 
+static llvm::cl::opt<bool> EnableOrdinaryValueFlow(
+    "sea-dsa-ordinary-value-flow",
+    llvm::cl::desc("Enable the ordinary-load value-flow overlay"));
+static llvm::cl::opt<std::string> OrdinaryValueFlowSidecar(
+    "sea-dsa-ordinary-value-flow-sidecar",
+    llvm::cl::desc("Trusted checked ordinary store-to-load exclusions"));
+static llvm::cl::opt<std::string> OrdinaryValueFlowReport(
+    "sea-dsa-ordinary-value-flow-report",
+    llvm::cl::desc("Write ordinary-load reaching-value JSON"));
+
 int main(int argc, char **argv) {
   llvm::llvm_shutdown_obj shutdown; // calls llvm_shutdown() on exit
   llvm::cl::ParseCommandLineOptions(argc, argv, "Heap Analysis");
@@ -179,6 +191,22 @@ int main(int argc, char **argv) {
 
   assert(dl && "Could not find Data Layout for the module");
 
+  std::shared_ptr<seadsa::OrdinaryValueFlow> flow;
+  if (EnableOrdinaryValueFlow || !OrdinaryValueFlowSidecar.empty()) {
+    auto created = seadsa::OrdinaryValueFlow::create(
+        *module, InputFilename, OrdinaryValueFlowSidecar);
+    if (!created) {
+      llvm::logAllUnhandledErrors(created.takeError(), llvm::errs(),
+                                  "ordinary-value-flow: ");
+      return 1;
+    }
+    flow = std::move(*created);
+  }
+  if (!OrdinaryValueFlowReport.empty() && !flow) {
+    llvm::errs() << "ordinary-value-flow report requires an enabled overlay\n";
+    return 1;
+  }
+
   pass_manager.add(seadsa::createRemovePtrToIntPass());
   // ==--== Alias Analysis Passes ==--==/
 
@@ -240,6 +268,9 @@ int main(int argc, char **argv) {
     pass_manager.add(createPrintModulePass(asmOutput->os()));
 
   pass_manager.run(*module.get());
+  if (flow && !flow->validateUnchanged())
+    llvm::errs() << "ordinary-value-flow: preprocessing changed the module, "
+                    "using unchanged SeaDSA\n";
 
   if (AAEval && !RunShadowMem) {
     // The legacy createAAEvalPass() was removed in LLVM 18; run the new-PM
@@ -257,7 +288,7 @@ int main(int argc, char **argv) {
       AA.registerFunctionAnalysis<llvm::BasicAA>();
       return AA;
     });
-    FAM.registerPass([] { return seadsa::SeaDsaAA(); });
+    FAM.registerPass([&flow] { return seadsa::SeaDsaAA(flow); });
     MAM.registerPass([] { return seadsa::AllocWrapInfoAnalysis(); });
     MAM.registerPass([] { return seadsa::DsaLibFuncInfoAnalysis(); });
     PB.registerModuleAnalyses(MAM);
@@ -271,6 +302,16 @@ int main(int argc, char **argv) {
     llvm::ModulePassManager MPM;
     MPM.addPass(llvm::createModuleToFunctionPassAdaptor(llvm::AAEvaluator()));
     MPM.run(*module, MAM);
+  }
+
+  if (!OrdinaryValueFlowReport.empty()) {
+    std::error_code error;
+    llvm::raw_fd_ostream report(OrdinaryValueFlowReport, error);
+    if (error) {
+      llvm::errs() << "ordinary-value-flow report: " << error.message() << "\n";
+      return 1;
+    }
+    flow->report(report);
   }
 
   if (!AsmOutputFilename.empty()) asmOutput->keep();

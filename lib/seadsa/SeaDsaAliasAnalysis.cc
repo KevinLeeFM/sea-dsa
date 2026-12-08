@@ -1,5 +1,6 @@
 #include "seadsa/SeaDsaAliasAnalysis.hh"
 #include "seadsa/SeaDsaAnalysis.hh"
+#include "seadsa/OrdinaryValueFlow.hh"
 #include "llvm/Analysis/TargetLibraryInfo.h"
 
 #include "seadsa/AllocWrapInfo.hh"
@@ -32,13 +33,16 @@ namespace dsa = seadsa;
 namespace seadsa {
 
 SeaDsaAAResult::SeaDsaAAResult(seadsa::TargetLibraryInfoGetter getTLI,
-                               AllocWrapInfo &awi, DsaLibFuncInfo &dlfi)
-    : m_getTLI(getTLI), m_awi(awi), m_dlfi(dlfi), m_fac(nullptr),
+                               AllocWrapInfo &awi, DsaLibFuncInfo &dlfi,
+                               std::shared_ptr<const OrdinaryValueFlow> flow)
+    : m_getTLI(getTLI), m_dl(nullptr), m_flow(std::move(flow)),
+      m_awi(awi), m_dlfi(dlfi), m_fac(nullptr),
       m_cg(nullptr), m_dsa(nullptr) {}
 
 SeaDsaAAResult::SeaDsaAAResult(SeaDsaAAResult &&RHS)
     : AAResultBase(std::move(RHS)), m_getTLI(RHS.m_getTLI),
-      m_dl(nullptr), m_awi(RHS.m_awi), m_dlfi(RHS.m_dlfi),
+      m_dl(RHS.m_dl), m_flow(std::move(RHS.m_flow)), m_awi(RHS.m_awi),
+      m_dlfi(RHS.m_dlfi),
       m_fac(std::move(RHS.m_fac)), m_cg(std::move(RHS.m_cg)),
       m_dsa(std::move(RHS.m_dsa)) {}
 
@@ -151,6 +155,9 @@ llvm::AliasResult SeaDsaAAResult::alias(const llvm::MemoryLocation &LocA,
 
   if (ValA == ValB) { return AliasResult(AliasResult::MustAlias); }
 
+  if (m_flow && m_flow->provesNoAlias(LocA, LocB))
+    return AliasResult(AliasResult::NoAlias);
+
   // Run seadsa if we have not done it yet
   if (!m_dsa) {
     if (Module *M = getModuleFromQuery(ValA, ValB)) {
@@ -235,7 +242,7 @@ SeaDsaAA::Result SeaDsaAA::run(llvm::Function &F,
         const_cast<llvm::Function &>(Fn));
   };
   return SeaDsaAAResult(getTLI, AWI->getAllocWrapInfo(),
-                        DLFI->getDsaLibFuncInfo());
+                        DLFI->getDsaLibFuncInfo(), m_flow);
 }
 } // namespace seadsa
 

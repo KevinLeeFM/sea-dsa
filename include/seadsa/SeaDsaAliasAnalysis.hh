@@ -24,6 +24,7 @@ namespace seadsa {
 class AllocWrapInfo;
 class DsaLibFuncInfo;
 class BottomUpTopDownGlobalAnalysis;
+class OrdinaryValueFlow;
 
 class SeaDsaAAResult : public llvm::AAResultBase {
   using Base = llvm::AAResultBase;
@@ -31,7 +32,8 @@ class SeaDsaAAResult : public llvm::AAResultBase {
 
 public:
   explicit SeaDsaAAResult(seadsa::TargetLibraryInfoGetter getTLI,
-                          AllocWrapInfo &AWI, DsaLibFuncInfo &dlfi);
+                          AllocWrapInfo &AWI, DsaLibFuncInfo &dlfi,
+                          std::shared_ptr<const OrdinaryValueFlow> flow = {});
 
   SeaDsaAAResult(SeaDsaAAResult &&RHS);
   ~SeaDsaAAResult();
@@ -48,6 +50,7 @@ public:
 private:
   seadsa::TargetLibraryInfoGetter m_getTLI;
   const llvm::DataLayout *m_dl;
+  std::shared_ptr<const OrdinaryValueFlow> m_flow;
   AllocWrapInfo &m_awi;
   DsaLibFuncInfo &m_dlfi;
   std::unique_ptr<Graph::SetFactory> m_fac; // node factory for seadsa
@@ -82,8 +85,11 @@ llvm::ImmutablePass *createSeaDsaAAWrapperPass();
 class SeaDsaAA : public llvm::AnalysisInfoMixin<SeaDsaAA> {
   friend llvm::AnalysisInfoMixin<SeaDsaAA>;
   static llvm::AnalysisKey Key;
+  std::shared_ptr<const OrdinaryValueFlow> m_flow;
 
 public:
+  explicit SeaDsaAA(std::shared_ptr<const OrdinaryValueFlow> flow = {})
+      : m_flow(std::move(flow)) {}
   using Result = SeaDsaAAResult;
   Result run(llvm::Function &F, llvm::FunctionAnalysisManager &FAM);
 };
