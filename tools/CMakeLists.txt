@@ -19,6 +19,9 @@ add_llvm_executable(seadsa DISABLE_LLVM_LINK_LLVM_DYLIB seadsa.cc)
 add_executable(libcSpecGen libcSpecGen.cc)
 
 target_link_libraries (seadsa PRIVATE SeaDsaAnalysis)
+add_llvm_executable(seadsa-query-matrix DISABLE_LLVM_LINK_LLVM_DYLIB
+  seatypist/query-matrix.cc)
+target_link_libraries(seadsa-query-matrix PRIVATE SeaDsaAnalysis)
 add_custom_target(sea-dsa-tool DEPENDS seadsa)
 
 
