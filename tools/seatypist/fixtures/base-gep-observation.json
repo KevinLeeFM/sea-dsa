@@ -1,0 +1,62 @@
+{
+  "bounds": [
+    {
+      "bound": {
+        "kind": "ptr",
+        "target": {
+          "kind": "prod",
+          "left": {
+            "kind": "int",
+            "width": 64
+          },
+          "right": {
+            "kind": "ptr",
+            "target": {
+              "kind": "int",
+              "width": 32
+            }
+          }
+        }
+      },
+      "function": "base_gep",
+      "llvm": "%record",
+      "original_source": {
+        "block_index": 0,
+        "function": "base_gep",
+        "instruction_index": 1,
+        "kind": "instruction"
+      },
+      "source": "v1"
+    },
+    {
+      "bound": {
+        "kind": "ptr",
+        "target": {
+          "kind": "ptr",
+          "target": {
+            "kind": "int",
+            "width": 32
+          }
+        }
+      },
+      "function": "base_gep",
+      "llvm": "%field",
+      "original_source": {
+        "block_index": 0,
+        "function": "base_gep",
+        "instruction_index": 2,
+        "kind": "instruction"
+      },
+      "source": "v2"
+    }
+  ],
+  "core_sha256": "fb6636daefe0c8eebaa240280abcb77527c80c6d072115630ab00b48bfb679f0",
+  "displacement_bits": 64,
+  "gep_lowering_mode": "positive_loaded_base",
+  "identity_sha256": "a567d9261903d9f89318ebc03ae6beea07089802e2a82fbf820dc335679f189c",
+  "input_sha256": "32678ff73f9d576d5c2e8154084ad82b7bd4b99afb2e5b3b1b1b219852322c34",
+  "precision": "certifiedExactUpperBound",
+  "producer_sha256": "60b7eb8ccd7e40150b4c23ee3bdc66d26d389588ef5bc5236f67e42f3bf91c33",
+  "producer_stdout_sha256": "95153c417ad58c8c6d5ed9e5091fafc6ef44c2f5e1fbc08336f950d9cafda3f4",
+  "status": "admitted"
+}

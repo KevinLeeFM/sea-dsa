@@ -1,0 +1,908 @@
+{
+  "results": [
+    {
+      "admission": {
+        "exit_code": 0,
+        "precision": "certifiedExactUpperBound",
+        "reason": null,
+        "status": "admitted",
+        "stdout_sha256": "2efcf86d647c2bd250ae975e274147503f5f918ab0c47846a50becd9f6b58f1c"
+      },
+      "checked_artifacts": {
+        "identity.json": "63bd9c8372ce6765c6cacf3dde429dc3ec5e2dc8999de8d42f44f8a476974ca5",
+        "inference-request.json": "de31c871df9603d978e2d7f94a9f912ac4400accd3a34d801f24c4441b739ecd",
+        "minill.json": "ca0393562ff7e752c470a2be1dce9bc5f8d1581eeaf9f8b757917986a9481476",
+        "native-response.json": "4e51995c9f6b57d8266337db025c4a1007b7f8fbe1b09821ecfc401c65fe60f7",
+        "result.json": "1a3dc4540abeef8fce4b8983decac878f9e512b3bbaa5dfaf3b4416a8c3ec59b",
+        "source-map.json": "2f1587c2da01053343bb566a6a15d307071c0313d1522c9adee69cb8fd5482e7",
+        "translation.json": "117682dd561b56822387ff3b110d69457d314828b57fe99aef637ffd43a092db"
+      },
+      "checked_incremental_exclusions": 0,
+      "coverage": {
+        "reason": "uncovered instruction: %loaded = load atomic ptr, ptr %pointer_slot acquire, align 8",
+        "status": "uncovered"
+      },
+      "exclusions": [],
+      "fixture": "atomic-load",
+      "independent_llvm_exclusions": 0,
+      "input_sha256": "51f725f4ce99ab489b01e2f247ce249303e7cc42be6442194df7a1ac6a93834f",
+      "tool_sha256": {
+        "core": "fb6636daefe0c8eebaa240280abcb77527c80c6d072115630ab00b48bfb679f0",
+        "llvm_dis": "d06db012b9ad15ecce7dafaf5a7d78e8ef6e3fad8402b4eed3745259f1b3df7b",
+        "producer": "60b7eb8ccd7e40150b4c23ee3bdc66d26d389588ef5bc5236f67e42f3bf91c33"
+      }
+    },
+    {
+      "admission": {
+        "exit_code": 0,
+        "precision": "certifiedExactUpperBound",
+        "reason": null,
+        "status": "admitted",
+        "stdout_sha256": "064b42675bc9ed8b47ee54ad40b40ebae8ef428718c1d1cff256e22dc7dac4e8"
+      },
+      "checked_artifacts": {
+        "identity.json": "39ccdb82601e957995b3e95d2e39c112d4cbf8f579480395f41fbcf7f1191d53",
+        "inference-request.json": "f6d86290f894b22b4d97868bfb863aa9e13042fbb1f954147d2017ebdd06aeda",
+        "minill.json": "f1cdc6f0a1c5d6001a50fde9ae7f244768990a588746634f524503b20bac38a5",
+        "native-response.json": "cc8b9819407f76395e2b63f93a114c16ad5f44434079ec56825d28d0009a453e",
+        "result.json": "01a252a0f99e951dde209a07041f0246fc84741dd3f2700d6ebacbd860afa71f",
+        "source-map.json": "1f295943bb166f232d9d6296deb7b25ff92c8cdb92ef203016849253b38784b4",
+        "translation.json": "6882d497b02dfcac19d776a62e93cb68e6403197c82f04778e5e3e28c1ce2cd9"
+      },
+      "checked_incremental_exclusions": 0,
+      "coverage": {
+        "reason": "uncovered instruction: %record = alloca { i64, ptr }, align 8",
+        "status": "uncovered"
+      },
+      "exclusions": [],
+      "fixture": "base-gep",
+      "independent_llvm_exclusions": 0,
+      "input_sha256": "e1c360aa3da6b0d63718519ee7821aa59abab5a831f8810b221a8bcf75a83091",
+      "tool_sha256": {
+        "core": "fb6636daefe0c8eebaa240280abcb77527c80c6d072115630ab00b48bfb679f0",
+        "llvm_dis": "d06db012b9ad15ecce7dafaf5a7d78e8ef6e3fad8402b4eed3745259f1b3df7b",
+        "producer": "60b7eb8ccd7e40150b4c23ee3bdc66d26d389588ef5bc5236f67e42f3bf91c33"
+      }
+    },
+    {
+      "admission": {
+        "exit_code": 0,
+        "precision": "certifiedExactUpperBound",
+        "reason": null,
+        "status": "admitted",
+        "stdout_sha256": "57c7bf0f400f103c4664e6d2d033e6b754e01c4d7ab44b19a2fc283957831180"
+      },
+      "checked_artifacts": {
+        "identity.json": "094ed0c01cfbf410b6001b9334230a6cc370ab392083106d3c5bc8f4643788d1",
+        "inference-request.json": "96ebca96a49c32804da75d5a40289bd5d542bec59a06183ffc810dbb13aabecd",
+        "minill.json": "21f31395b71e0e0f2d0a5c760a55f71b3537cb71a3cf276f6a9224c50186eb5a",
+        "native-response.json": "5d2de93aad7a03572e34a54efcea4e8b953260f104f14b631ef007bdf8b4f451",
+        "result.json": "559d479b120ebe41f6b8803352f30da963224a858868810ba79187bb0537550d",
+        "source-map.json": "f881573ae7a44311fd6543d684fd07a53101b43e600639c9e44ec4232a19042c",
+        "translation.json": "84b6c3cddaa82a9b489aeb9e295cae93a80d45f0879d5bf3b48387290d8355af"
+      },
+      "checked_incremental_exclusions": 0,
+      "coverage": {
+        "byte_exempt_loads": 1,
+        "checked_definition_count": 1,
+        "ordinary_loads": 0,
+        "ordinary_stores": 1,
+        "original_definition_count": 1,
+        "same_shallow_kind_pairs_retained": 0,
+        "same_shallow_pointer_pairs_retained": 0,
+        "scope": "closed-original-root",
+        "status": "covered",
+        "unknown_suppliers_retained": true
+      },
+      "exclusions": [],
+      "fixture": "byte-reload",
+      "independent_llvm_exclusions": 0,
+      "input_sha256": "0e275189f37fcad12f08c4d2501363f60f7805fd7c23666708539af3445f34ca",
+      "tool_sha256": {
+        "core": "fb6636daefe0c8eebaa240280abcb77527c80c6d072115630ab00b48bfb679f0",
+        "llvm_dis": "d06db012b9ad15ecce7dafaf5a7d78e8ef6e3fad8402b4eed3745259f1b3df7b",
+        "producer": "60b7eb8ccd7e40150b4c23ee3bdc66d26d389588ef5bc5236f67e42f3bf91c33"
+      }
+    },
+    {
+      "admission": {
+        "exit_code": 0,
+        "precision": "certifiedExactUpperBound",
+        "reason": null,
+        "status": "admitted",
+        "stdout_sha256": "566b749794ec46f82bc5a0038abc94a0bd5d09464580c805e3040dc297e56724"
+      },
+      "checked_artifacts": {
+        "identity.json": "89541af95b08b24ac82e4dd0016ed4740ffe510b479d6d5f0269e7e84ee2ea88",
+        "inference-request.json": "f3815db4bac7b66f3cd968f4dc73ef2ada095982571c33286e8ddc3ee0a5d1b8",
+        "minill.json": "2c64cf7d9048dfd1ae5e5b3dda548a8ba0175f6a0932e4454f24542b6783fd5b",
+        "native-response.json": "0ac7107feab7e1d7b0a5bd03f1735c1b579ed3a7384199d23e84d6b2d235f4f8",
+        "result.json": "82a2318636ea225a67ff5160daf46e0c88ad626ce102225df20678c5b22b95c4",
+        "source-map.json": "aadd3726ef6fd40684e65664d9951fe9925e6d3a194a3cb8c2e83838e062e63c",
+        "translation.json": "464e161ceca1b594e325261e7772eafc4e17f6c253790afe893eeeaf7b206af7"
+      },
+      "checked_incremental_exclusions": 0,
+      "coverage": {
+        "byte_exempt_loads": 0,
+        "checked_definition_count": 1,
+        "ordinary_loads": 3,
+        "ordinary_stores": 3,
+        "original_definition_count": 2,
+        "same_shallow_kind_pairs_retained": 3,
+        "same_shallow_pointer_pairs_retained": 1,
+        "scope": "closed-original-root",
+        "status": "covered",
+        "unknown_suppliers_retained": true
+      },
+      "exclusions": [
+        {
+          "bit_offset": 0,
+          "failed_endpoint": "load",
+          "function": "closed_root",
+          "layout_witness": [
+            {
+              "kind": "ptr",
+              "target": [
+                {
+                  "kind": "int",
+                  "width": 32
+                }
+              ]
+            }
+          ],
+          "llvm_comparator": "different-shallow-access-kind",
+          "load": {
+            "access": "ptr",
+            "block_index": 0,
+            "bound": {
+              "kind": "ptr",
+              "target": {
+                "kind": "ptr",
+                "target": {
+                  "kind": "int",
+                  "width": 32
+                }
+              }
+            },
+            "instruction_index": 6,
+            "pointer_operand": "%slot",
+            "pointer_origin": {
+              "block_index": 0,
+              "function": "closed_root",
+              "instruction_index": 1,
+              "kind": "instruction"
+            },
+            "source_binding": "v1"
+          },
+          "proof": "counterexample-all-access-at",
+          "store": {
+            "access": "i64",
+            "block_index": 0,
+            "bound": {
+              "kind": "ptr",
+              "target": {
+                "kind": "int",
+                "width": 64
+              }
+            },
+            "instruction_index": 5,
+            "pointer_operand": "%other_slot",
+            "pointer_origin": {
+              "block_index": 0,
+              "function": "closed_root",
+              "instruction_index": 2,
+              "kind": "instruction"
+            },
+            "source_binding": "v2"
+          },
+          "store_access": "i64"
+        },
+        {
+          "bit_offset": 0,
+          "failed_endpoint": "load",
+          "function": "closed_root",
+          "layout_witness": [
+            {
+              "kind": "int",
+              "width": 64
+            }
+          ],
+          "llvm_comparator": "different-shallow-access-kind",
+          "load": {
+            "access": "i64",
+            "block_index": 0,
+            "bound": {
+              "kind": "ptr",
+              "target": {
+                "kind": "int",
+                "width": 64
+              }
+            },
+            "instruction_index": 8,
+            "pointer_operand": "%other_slot",
+            "pointer_origin": {
+              "block_index": 0,
+              "function": "closed_root",
+              "instruction_index": 2,
+              "kind": "instruction"
+            },
+            "source_binding": "v2"
+          },
+          "proof": "counterexample-all-access-at",
+          "store": {
+            "access": "ptr",
+            "block_index": 0,
+            "bound": {
+              "kind": "ptr",
+              "target": {
+                "kind": "ptr",
+                "target": {
+                  "kind": "int",
+                  "width": 32
+                }
+              }
+            },
+            "instruction_index": 4,
+            "pointer_operand": "%slot",
+            "pointer_origin": {
+              "block_index": 0,
+              "function": "closed_root",
+              "instruction_index": 1,
+              "kind": "instruction"
+            },
+            "source_binding": "v1"
+          },
+          "store_access": "ptr"
+        }
+      ],
+      "fixture": "closed-root",
+      "independent_llvm_exclusions": 2,
+      "input_sha256": "7b253aa5835fba3e895a06c3f7d2a43743466008244f50cec869ffdfaf3c5374",
+      "tool_sha256": {
+        "core": "fb6636daefe0c8eebaa240280abcb77527c80c6d072115630ab00b48bfb679f0",
+        "llvm_dis": "d06db012b9ad15ecce7dafaf5a7d78e8ef6e3fad8402b4eed3745259f1b3df7b",
+        "producer": "60b7eb8ccd7e40150b4c23ee3bdc66d26d389588ef5bc5236f67e42f3bf91c33"
+      }
+    },
+    {
+      "admission": {
+        "exit_code": 0,
+        "precision": "certifiedExactUpperBound",
+        "reason": null,
+        "status": "admitted",
+        "stdout_sha256": "10602bec9489e7637a1a7307f584ac264338943378307784f5c5208f52e7f315"
+      },
+      "checked_artifacts": {
+        "identity.json": "09460e80dc9be78f328c676498b1042a929ef94ff51c46b25016b5b7a7a77413",
+        "inference-request.json": "6e58de539d0b80927e419b56f689a2dd7e9aa000ead814bdda6981b4232667ff",
+        "minill.json": "819793e83835b30f2a227d6a0e6a936eb48ad0ede4670f36bb989e25d310c0da",
+        "native-response.json": "9da675903ffb4678f3cbafa03b8451fad224a73699118d32ee35106de6663537",
+        "result.json": "094a75e774352e65dd7fb5312ba958b907321b0b7f19ded625a7d30d8b23dc1b",
+        "source-map.json": "3c6ec982101321c348c195d6dde71a4870283ab5d61c7900a8f55db692fd353b",
+        "translation.json": "4412cc21a6ab8996083adffd7c69c0e093186e5a33261b6a72550d129dd903ba"
+      },
+      "checked_incremental_exclusions": 0,
+      "coverage": {
+        "reason": "checked root has additional retained code, globals, or declarations",
+        "status": "uncovered"
+      },
+      "exclusions": [],
+      "fixture": "copied-cell",
+      "independent_llvm_exclusions": 0,
+      "input_sha256": "b8a8a9861c0051af797648602d46dd751a3fdeec33bd7be5b41d5a8665624c11",
+      "tool_sha256": {
+        "core": "fb6636daefe0c8eebaa240280abcb77527c80c6d072115630ab00b48bfb679f0",
+        "llvm_dis": "d06db012b9ad15ecce7dafaf5a7d78e8ef6e3fad8402b4eed3745259f1b3df7b",
+        "producer": "60b7eb8ccd7e40150b4c23ee3bdc66d26d389588ef5bc5236f67e42f3bf91c33"
+      }
+    },
+    {
+      "admission": {
+        "exit_code": 0,
+        "precision": "certifiedExactUpperBound",
+        "reason": null,
+        "status": "admitted",
+        "stdout_sha256": "22a98df795fa0fd4068e49cbad8dc2af1b3e783ea47e1c5aa0fc6446f17ef52d"
+      },
+      "checked_artifacts": {
+        "identity.json": "557ab9181e6cdb99b1c9284ada6f747b0283fe8b8915bc7e908696ddbabf57ae",
+        "inference-request.json": "aee78bab32f64c11ba3dc3f9f21196dccb07a4ec23dffead640a5d58e48093e6",
+        "minill.json": "d6813504e18c3517db88891c6340a4a3d694073429df75aa5e90b2a6245a59dc",
+        "native-response.json": "564bb80e225e93a78fc38f59aa20b8b4b2b0976ee7a035ef08ada18e29039b33",
+        "result.json": "2680ab0c07ceeb0bfc34d9cbae4b3fa44c917f6f63c803622569aacd010a77de",
+        "source-map.json": "cdc24c6b137b6d13be4b95a5045d74b22b44025ee24e5366a11e69d5bed1688e",
+        "translation.json": "a27da0af6ec9bbd854d6e396f17ea6390d33f381676054e95687baf9e4f487d8"
+      },
+      "checked_incremental_exclusions": 0,
+      "coverage": {
+        "byte_exempt_loads": 0,
+        "checked_definition_count": 1,
+        "ordinary_loads": 3,
+        "ordinary_stores": 3,
+        "original_definition_count": 1,
+        "same_shallow_kind_pairs_retained": 3,
+        "same_shallow_pointer_pairs_retained": 1,
+        "scope": "closed-original-root",
+        "status": "covered",
+        "unknown_suppliers_retained": true
+      },
+      "exclusions": [
+        {
+          "bit_offset": 0,
+          "failed_endpoint": "load",
+          "function": "cross_kind",
+          "layout_witness": [
+            {
+              "kind": "ptr",
+              "target": [
+                {
+                  "kind": "int",
+                  "width": 32
+                }
+              ]
+            }
+          ],
+          "llvm_comparator": "different-shallow-access-kind",
+          "load": {
+            "access": "ptr",
+            "block_index": 0,
+            "bound": {
+              "kind": "ptr",
+              "target": {
+                "kind": "ptr",
+                "target": {
+                  "kind": "int",
+                  "width": 32
+                }
+              }
+            },
+            "instruction_index": 6,
+            "pointer_operand": "%pointer_slot",
+            "pointer_origin": {
+              "block_index": 0,
+              "function": "cross_kind",
+              "instruction_index": 1,
+              "kind": "instruction"
+            },
+            "source_binding": "v1"
+          },
+          "proof": "counterexample-all-access-at",
+          "store": {
+            "access": "i64",
+            "block_index": 0,
+            "bound": {
+              "kind": "ptr",
+              "target": {
+                "kind": "int",
+                "width": 64
+              }
+            },
+            "instruction_index": 5,
+            "pointer_operand": "%integer_slot",
+            "pointer_origin": {
+              "block_index": 0,
+              "function": "cross_kind",
+              "instruction_index": 2,
+              "kind": "instruction"
+            },
+            "source_binding": "v2"
+          },
+          "store_access": "i64"
+        },
+        {
+          "bit_offset": 0,
+          "failed_endpoint": "load",
+          "function": "cross_kind",
+          "layout_witness": [
+            {
+              "kind": "int",
+              "width": 64
+            }
+          ],
+          "llvm_comparator": "different-shallow-access-kind",
+          "load": {
+            "access": "i64",
+            "block_index": 0,
+            "bound": {
+              "kind": "ptr",
+              "target": {
+                "kind": "int",
+                "width": 64
+              }
+            },
+            "instruction_index": 8,
+            "pointer_operand": "%integer_slot",
+            "pointer_origin": {
+              "block_index": 0,
+              "function": "cross_kind",
+              "instruction_index": 2,
+              "kind": "instruction"
+            },
+            "source_binding": "v2"
+          },
+          "proof": "counterexample-all-access-at",
+          "store": {
+            "access": "ptr",
+            "block_index": 0,
+            "bound": {
+              "kind": "ptr",
+              "target": {
+                "kind": "ptr",
+                "target": {
+                  "kind": "int",
+                  "width": 32
+                }
+              }
+            },
+            "instruction_index": 4,
+            "pointer_operand": "%pointer_slot",
+            "pointer_origin": {
+              "block_index": 0,
+              "function": "cross_kind",
+              "instruction_index": 1,
+              "kind": "instruction"
+            },
+            "source_binding": "v1"
+          },
+          "store_access": "ptr"
+        }
+      ],
+      "fixture": "cross-kind",
+      "independent_llvm_exclusions": 2,
+      "input_sha256": "346e29c2c93bcb076995a3513228e860af9bea6b301f939f4344bc34cea2fd55",
+      "tool_sha256": {
+        "core": "fb6636daefe0c8eebaa240280abcb77527c80c6d072115630ab00b48bfb679f0",
+        "llvm_dis": "d06db012b9ad15ecce7dafaf5a7d78e8ef6e3fad8402b4eed3745259f1b3df7b",
+        "producer": "60b7eb8ccd7e40150b4c23ee3bdc66d26d389588ef5bc5236f67e42f3bf91c33"
+      }
+    },
+    {
+      "admission": {
+        "exit_code": 0,
+        "precision": null,
+        "reason": "inferred bounds fail qualified source declaration or ordinary-read checks",
+        "status": "admission_rejected",
+        "stdout_sha256": "7697a78f7e813d2b91dcf341d4da45af0326c4bbe51a3746dfa02be4a02c8405"
+      },
+      "checked_artifacts": null,
+      "checked_incremental_exclusions": 0,
+      "coverage": {
+        "reason": "inferred bounds fail qualified source declaration or ordinary-read checks",
+        "status": "uncovered"
+      },
+      "exclusions": [],
+      "fixture": "dead-typed-conflict",
+      "independent_llvm_exclusions": 0,
+      "input_sha256": "9cbf401cbd01bd0a92c23a2111eab409acffc8ab1ba4d3a6d5a2950f3308862f",
+      "tool_sha256": {
+        "core": "fb6636daefe0c8eebaa240280abcb77527c80c6d072115630ab00b48bfb679f0",
+        "llvm_dis": "d06db012b9ad15ecce7dafaf5a7d78e8ef6e3fad8402b4eed3745259f1b3df7b",
+        "producer": "60b7eb8ccd7e40150b4c23ee3bdc66d26d389588ef5bc5236f67e42f3bf91c33"
+      }
+    },
+    {
+      "admission": {
+        "exit_code": 0,
+        "precision": "certifiedExactUpperBound",
+        "reason": null,
+        "status": "admitted",
+        "stdout_sha256": "863e3306a78796742e64a9bf0f1862810233c3d1db954fe026aafd0c93991234"
+      },
+      "checked_artifacts": {
+        "identity.json": "ab387dc7a60be8016f3359b3d9e6df4aaf2c3058e82e2b6c97f8e1c4b624f791",
+        "inference-request.json": "5a2abaf8d42afa23530d03ac700e63d22d3f5d0984057c0ec9556120fce40810",
+        "minill.json": "d95d55afb7fddcd9aacc1d69905ddab5e42b36e80f6b8af6af8526bd9caaf1f8",
+        "native-response.json": "758e063e19552b958d2c5b4ed25a368070a2e8ac943d54740db23d9b682c3825",
+        "result.json": "6e50973183404a68acce43e00033ca8c80a01093bdf55bf2c0ca0055067ed41e",
+        "source-map.json": "3613944f7889b7b704297dc848e84d0d5a05ff93be9a0cdcec6da5916bc6022b",
+        "translation.json": "d482b995511697c963e356cdb4b827bf9662e02f374d582453795f4fdad5802b"
+      },
+      "checked_incremental_exclusions": 0,
+      "coverage": {
+        "byte_exempt_loads": 0,
+        "checked_definition_count": 1,
+        "ordinary_loads": 4,
+        "ordinary_stores": 4,
+        "original_definition_count": 1,
+        "same_shallow_kind_pairs_retained": 6,
+        "same_shallow_pointer_pairs_retained": 4,
+        "scope": "closed-original-root",
+        "status": "covered",
+        "unknown_suppliers_retained": true
+      },
+      "exclusions": [
+        {
+          "bit_offset": 0,
+          "failed_endpoint": "load",
+          "function": "different_nested",
+          "layout_witness": [
+            {
+              "kind": "ptr",
+              "target": [
+                {
+                  "kind": "int",
+                  "width": 32
+                }
+              ]
+            }
+          ],
+          "llvm_comparator": "different-shallow-access-kind",
+          "load": {
+            "access": "ptr",
+            "block_index": 0,
+            "bound": {
+              "kind": "ptr",
+              "target": {
+                "kind": "ptr",
+                "target": {
+                  "kind": "int",
+                  "width": 32
+                }
+              }
+            },
+            "instruction_index": 10,
+            "pointer_operand": "%left",
+            "pointer_origin": {
+              "block_index": 0,
+              "function": "different_nested",
+              "instruction_index": 2,
+              "kind": "instruction"
+            },
+            "source_binding": "v3"
+          },
+          "proof": "counterexample-all-access-at",
+          "store": {
+            "access": "f64",
+            "block_index": 0,
+            "bound": {
+              "kind": "ptr",
+              "target": {
+                "kind": "float",
+                "width": 64
+              }
+            },
+            "instruction_index": 5,
+            "pointer_operand": "%second",
+            "pointer_origin": {
+              "block_index": 0,
+              "function": "different_nested",
+              "instruction_index": 1,
+              "kind": "instruction"
+            },
+            "source_binding": "v2"
+          },
+          "store_access": "f64"
+        },
+        {
+          "bit_offset": 0,
+          "failed_endpoint": "load",
+          "function": "different_nested",
+          "layout_witness": [
+            {
+              "kind": "ptr",
+              "target": [
+                {
+                  "kind": "float",
+                  "width": 64
+                }
+              ]
+            }
+          ],
+          "llvm_comparator": "different-shallow-access-kind",
+          "load": {
+            "access": "ptr",
+            "block_index": 0,
+            "bound": {
+              "kind": "ptr",
+              "target": {
+                "kind": "ptr",
+                "target": {
+                  "kind": "float",
+                  "width": 64
+                }
+              }
+            },
+            "instruction_index": 11,
+            "pointer_operand": "%right",
+            "pointer_origin": {
+              "block_index": 0,
+              "function": "different_nested",
+              "instruction_index": 3,
+              "kind": "instruction"
+            },
+            "source_binding": "v4"
+          },
+          "proof": "counterexample-all-access-at",
+          "store": {
+            "access": "f64",
+            "block_index": 0,
+            "bound": {
+              "kind": "ptr",
+              "target": {
+                "kind": "float",
+                "width": 64
+              }
+            },
+            "instruction_index": 5,
+            "pointer_operand": "%second",
+            "pointer_origin": {
+              "block_index": 0,
+              "function": "different_nested",
+              "instruction_index": 1,
+              "kind": "instruction"
+            },
+            "source_binding": "v2"
+          },
+          "store_access": "f64"
+        },
+        {
+          "bit_offset": 0,
+          "failed_endpoint": "load",
+          "function": "different_nested",
+          "layout_witness": [
+            {
+              "kind": "float",
+              "width": 64
+            }
+          ],
+          "llvm_comparator": "different-shallow-access-kind",
+          "load": {
+            "access": "f64",
+            "block_index": 0,
+            "bound": {
+              "kind": "ptr",
+              "target": {
+                "kind": "float",
+                "width": 64
+              }
+            },
+            "instruction_index": 13,
+            "pointer_operand": "%b",
+            "pointer_origin": {
+              "block_index": 0,
+              "function": "different_nested",
+              "instruction_index": 11,
+              "kind": "instruction"
+            },
+            "source_binding": "v8"
+          },
+          "proof": "counterexample-all-access-at",
+          "store": {
+            "access": "ptr",
+            "block_index": 0,
+            "bound": {
+              "kind": "ptr",
+              "target": {
+                "kind": "ptr",
+                "target": {
+                  "kind": "int",
+                  "width": 32
+                }
+              }
+            },
+            "instruction_index": 6,
+            "pointer_operand": "%left",
+            "pointer_origin": {
+              "block_index": 0,
+              "function": "different_nested",
+              "instruction_index": 2,
+              "kind": "instruction"
+            },
+            "source_binding": "v3"
+          },
+          "store_access": "ptr"
+        },
+        {
+          "bit_offset": 0,
+          "failed_endpoint": "load",
+          "function": "different_nested",
+          "layout_witness": [
+            {
+              "kind": "float",
+              "width": 64
+            }
+          ],
+          "llvm_comparator": "different-shallow-access-kind",
+          "load": {
+            "access": "f64",
+            "block_index": 0,
+            "bound": {
+              "kind": "ptr",
+              "target": {
+                "kind": "float",
+                "width": 64
+              }
+            },
+            "instruction_index": 13,
+            "pointer_operand": "%b",
+            "pointer_origin": {
+              "block_index": 0,
+              "function": "different_nested",
+              "instruction_index": 11,
+              "kind": "instruction"
+            },
+            "source_binding": "v8"
+          },
+          "proof": "counterexample-all-access-at",
+          "store": {
+            "access": "ptr",
+            "block_index": 0,
+            "bound": {
+              "kind": "ptr",
+              "target": {
+                "kind": "ptr",
+                "target": {
+                  "kind": "float",
+                  "width": 64
+                }
+              }
+            },
+            "instruction_index": 7,
+            "pointer_operand": "%right",
+            "pointer_origin": {
+              "block_index": 0,
+              "function": "different_nested",
+              "instruction_index": 3,
+              "kind": "instruction"
+            },
+            "source_binding": "v4"
+          },
+          "store_access": "ptr"
+        }
+      ],
+      "fixture": "different-nested",
+      "independent_llvm_exclusions": 4,
+      "input_sha256": "448e5ed008b5aa085425777a8ba43ecd894f947a0b02d3dc011cb484dc5c1f1b",
+      "tool_sha256": {
+        "core": "fb6636daefe0c8eebaa240280abcb77527c80c6d072115630ab00b48bfb679f0",
+        "llvm_dis": "d06db012b9ad15ecce7dafaf5a7d78e8ef6e3fad8402b4eed3745259f1b3df7b",
+        "producer": "60b7eb8ccd7e40150b4c23ee3bdc66d26d389588ef5bc5236f67e42f3bf91c33"
+      }
+    },
+    {
+      "admission": {
+        "exit_code": 0,
+        "precision": "certifiedExactUpperBound",
+        "reason": null,
+        "status": "admitted",
+        "stdout_sha256": "7365d98e4a5a104130641caf5fd80f17ccfae8ba8a54cf65fb242d52b60bf077"
+      },
+      "checked_artifacts": {
+        "identity.json": "88eb7179de475aa0a43a9f841a9813c18603c5786daa6794200c13eb4d501f00",
+        "inference-request.json": "3b89bbc9cabf1efaf821014373d209587e678eb6514dee69e79a3426d029d5f8",
+        "minill.json": "b29f5f9b7ed2eca106c0453eda6a6e2029d6aa81164c27e673e874a3160dbfab",
+        "native-response.json": "021d3b2878bda228eb1e4fad8538311a376cbeef215c86e2f000a0ec54b49924",
+        "result.json": "0d608bf11854f99d396c910e54bc67adb9e0f86647063c08acc5802cd9df05e9",
+        "source-map.json": "fe1b6f0585219ba3dc869c81dfbbe8d12be5b6ea97052bd1375caac1d7936c24",
+        "translation.json": "8f70cd82f755c650368273a9fdf8078dd0adb96fb7ff96f0d000f1e086cd55f0"
+      },
+      "checked_incremental_exclusions": 0,
+      "coverage": {
+        "byte_exempt_loads": 0,
+        "checked_definition_count": 1,
+        "ordinary_loads": 2,
+        "ordinary_stores": 0,
+        "original_definition_count": 1,
+        "same_shallow_kind_pairs_retained": 0,
+        "same_shallow_pointer_pairs_retained": 0,
+        "scope": "closed-original-root",
+        "status": "covered",
+        "unknown_suppliers_retained": true
+      },
+      "exclusions": [],
+      "fixture": "incoming",
+      "independent_llvm_exclusions": 0,
+      "input_sha256": "eb22ebafdb2ac0e34b093fc21cc04a01c482045ee222e209ec2520acb62f2b42",
+      "tool_sha256": {
+        "core": "fb6636daefe0c8eebaa240280abcb77527c80c6d072115630ab00b48bfb679f0",
+        "llvm_dis": "d06db012b9ad15ecce7dafaf5a7d78e8ef6e3fad8402b4eed3745259f1b3df7b",
+        "producer": "60b7eb8ccd7e40150b4c23ee3bdc66d26d389588ef5bc5236f67e42f3bf91c33"
+      }
+    },
+    {
+      "admission": {
+        "exit_code": 0,
+        "precision": null,
+        "reason": "inferred bounds fail qualified source declaration or ordinary-read checks",
+        "status": "admission_rejected",
+        "stdout_sha256": "bda86d8ea511fc99d3c4ddac7dd4464c68bd18f8457833d814f16e94bfa55183"
+      },
+      "checked_artifacts": null,
+      "checked_incremental_exclusions": 0,
+      "coverage": {
+        "reason": "inferred bounds fail qualified source declaration or ordinary-read checks",
+        "status": "uncovered"
+      },
+      "exclusions": [],
+      "fixture": "integer-overwrite",
+      "independent_llvm_exclusions": 0,
+      "input_sha256": "53318ff817c1eefa90d5fef047e04540436ef3c1e03d68ba7ad8777df4d4db7a",
+      "tool_sha256": {
+        "core": "fb6636daefe0c8eebaa240280abcb77527c80c6d072115630ab00b48bfb679f0",
+        "llvm_dis": "d06db012b9ad15ecce7dafaf5a7d78e8ef6e3fad8402b4eed3745259f1b3df7b",
+        "producer": "60b7eb8ccd7e40150b4c23ee3bdc66d26d389588ef5bc5236f67e42f3bf91c33"
+      }
+    },
+    {
+      "admission": {
+        "exit_code": 0,
+        "precision": "certifiedExactUpperBound",
+        "reason": null,
+        "status": "admitted",
+        "stdout_sha256": "70a7cd6de75cf1612f82959de78dcdc31dd54e9c4cd2d13ec38da6fcc849ac37"
+      },
+      "checked_artifacts": {
+        "identity.json": "c40d083f01ba45237b6ac93ebbae4ec22a3a650c9ea05be0dec5a6e9b6b92dea",
+        "inference-request.json": "95d63e2eb70911a213ee454c6190f0dcdfcc4d067996f17d9fd5ce4f9cc24719",
+        "minill.json": "8a73f6d8da8e1eef81abfb6e5c6d0b52a61862715e216cd40153ef038130bad7",
+        "native-response.json": "b05702bdc8282f603da85824b9119103aaceb418b369e4987ae3d2d84dbe5c21",
+        "result.json": "d5ffbda986ca4632fcbed649fb7833d6dbaa4d91215f7e56b84ac1590f875df0",
+        "source-map.json": "7972a643f167dfecb1371d6bd8298f1c55655a2d98a678f4e4bf10239b420214",
+        "translation.json": "8a15be2c89a3698c6b00fda6ddeb0cc5803045f54c64d3e67e917072b8da36ed"
+      },
+      "checked_incremental_exclusions": 0,
+      "coverage": {
+        "byte_exempt_loads": 0,
+        "checked_definition_count": 1,
+        "ordinary_loads": 2,
+        "ordinary_stores": 4,
+        "original_definition_count": 1,
+        "same_shallow_kind_pairs_retained": 4,
+        "same_shallow_pointer_pairs_retained": 2,
+        "scope": "closed-original-root",
+        "status": "covered",
+        "unknown_suppliers_retained": true
+      },
+      "exclusions": [],
+      "fixture": "same-slot-overwrite",
+      "independent_llvm_exclusions": 0,
+      "input_sha256": "b58b83b4e6ce6a7a62393482530e42b3ff7d6c89632995f942e2b6401cb0f70b",
+      "tool_sha256": {
+        "core": "fb6636daefe0c8eebaa240280abcb77527c80c6d072115630ab00b48bfb679f0",
+        "llvm_dis": "d06db012b9ad15ecce7dafaf5a7d78e8ef6e3fad8402b4eed3745259f1b3df7b",
+        "producer": "60b7eb8ccd7e40150b4c23ee3bdc66d26d389588ef5bc5236f67e42f3bf91c33"
+      }
+    },
+    {
+      "admission": {
+        "exit_code": 0,
+        "precision": "certifiedExactUpperBound",
+        "reason": null,
+        "status": "admitted",
+        "stdout_sha256": "1de818d95fd1a97b40ed5ccd640ff1a8937cd6b7939b1762ce074d23262525fb"
+      },
+      "checked_artifacts": {
+        "identity.json": "d429ea17bffb60becd1b1657127337682dd38238a42756d15f099ee7d5dae546",
+        "inference-request.json": "e4c95333a0a6a387dfe6ee4c05f8fc0662d4c2f69b940d1e343c7febc42c1a15",
+        "minill.json": "3006ea1d3caeddcf9b46c8b6ba38e53e3586d134b10dd8dbbd6c5f40ec5d476a",
+        "native-response.json": "26f89fad1ef90d13e6f66305d1ba6267ca18b8b9b83e4e1a91b0eb994c659728",
+        "result.json": "d2cb73711b1b7da61cb9cf5f1a756064490978bd981f1d681969f6add7aeccdf",
+        "source-map.json": "58aa2351bac39e771ef309f01df515c20d20567b4d972f385b0dcb77439d0b83",
+        "translation.json": "e1b2b2626d44492cf335200a20893232bd9b6508f008a910a4cb7549f7581ccd"
+      },
+      "checked_incremental_exclusions": 0,
+      "coverage": {
+        "byte_exempt_loads": 0,
+        "checked_definition_count": 1,
+        "ordinary_loads": 2,
+        "ordinary_stores": 4,
+        "original_definition_count": 1,
+        "same_shallow_kind_pairs_retained": 4,
+        "same_shallow_pointer_pairs_retained": 2,
+        "scope": "closed-original-root",
+        "status": "covered",
+        "unknown_suppliers_retained": true
+      },
+      "exclusions": [],
+      "fixture": "two-compatible",
+      "independent_llvm_exclusions": 0,
+      "input_sha256": "46f6750092449b0b17930e1df5dd8728e69e4ebd3a43bb55580824aee05c7d9f",
+      "tool_sha256": {
+        "core": "fb6636daefe0c8eebaa240280abcb77527c80c6d072115630ab00b48bfb679f0",
+        "llvm_dis": "d06db012b9ad15ecce7dafaf5a7d78e8ef6e3fad8402b4eed3745259f1b3df7b",
+        "producer": "60b7eb8ccd7e40150b4c23ee3bdc66d26d389588ef5bc5236f67e42f3bf91c33"
+      }
+    }
+  ],
+  "schema": 1
+}
