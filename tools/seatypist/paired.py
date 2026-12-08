@@ -52,6 +52,7 @@ def compare(paths, mode, changes, counts):
         streams = [stack.enter_context(gzip.open(path, "rb")) for path in paths]
         definitions = queries = 0
         inventory = hashlib.sha256()
+        names = []
         while True:
             header = next_header(streams[0])
             if any(next_header(stream) != header for stream in streams[1:]):
@@ -61,10 +62,20 @@ def compare(paths, mode, changes, counts):
                     raise ValueError("incomplete triangular query matrix")
                 if any(stream.read(1) for stream in streams):
                     raise ValueError("trailing query data")
+                if len(set(names)) != len(names):
+                    raise ValueError("duplicate definition in query inventory")
+                def name_digest(roster):
+                    h = hashlib.sha256()
+                    for name in roster:
+                        h.update(json.dumps(name, ensure_ascii=True).encode() + b"\n")
+                    return h.hexdigest()
                 return dict(definitions=definitions, queries=queries,
+                            definitions_name_roster_sha256=name_digest(names),
+                            sorted_definition_names_sha256=name_digest(sorted(names)),
                             inventory_sha256=inventory.hexdigest())
             locations = header["locations"]
             definitions += 1
+            names.append(header["function"])
             inventory.update(json.dumps(header, sort_keys=True).encode() + b"\n")
             for i in range(1, len(locations)):
                 rows = [stream.readline().rstrip(b"\n") for stream in streams]
