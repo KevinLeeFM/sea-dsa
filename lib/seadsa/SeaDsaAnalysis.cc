@@ -16,7 +16,7 @@ AnalysisKey DsaInfoAnalysis::Key;
 
 // Per-function TLI from the new-PM TargetLibraryAnalysis (via the FAM proxy):
 // no legacy TargetLibraryInfoWrapperPass anywhere.
-TargetLibraryInfoGetter seadsa::mkTLIGetter(Module &M, ModuleAnalysisManager &MAM) {
+TargetLibraryInfoGetter mkTLIGetter(Module &M, ModuleAnalysisManager &MAM) {
   auto &FAM =
       MAM.getResult<FunctionAnalysisManagerModuleProxy>(M).getManager();
   return [&FAM](const Function &F) -> const TargetLibraryInfo & {
