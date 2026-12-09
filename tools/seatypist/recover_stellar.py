@@ -137,6 +137,7 @@ def main():
     parser.add_argument("--id", action="append")
     parser.add_argument("--prepare-only", action="store_true")
     args = parser.parse_args()
+    args.observer = args.observer.resolve(strict=True)
     if not args.destination.resolve().is_relative_to(OPTION):
         parser.error("result destination must be in the Option 1 study")
     items = checked_manifest(args.revision)
