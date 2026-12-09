@@ -112,6 +112,36 @@ def z3_input(item, work):
     yield candidate
 
 
+def backfill_exact_z3(study, item, module, result_path, output, work):
+    """Attempt native debug attribution before the temporary paired input is retired."""
+    mapper = Path(__file__).resolve().with_name("z3_source_backfill.py")
+    if not mapper.is_file():
+        mapper = OPTION / "sea-dsa/tools/seatypist/study/z3_source_backfill.py"
+    output.parent.mkdir(parents=True, exist_ok=True)
+    staging = work / "source-attribution.json"
+    try:
+        code, _, error = run([sys.executable, "-B", mapper, study, result_path, module, staging],
+                             work, 300)
+        if code:
+            raise ValueError(error[-2500:] or f"Source attribution exited {code}")
+        note = read(staging)
+        if note["relations"]:
+            write(output, note)
+        else:
+            write(output.with_suffix(".unmapped.json"), {
+                "id": item["id"], "input_sha256": item["sha256"], "status": "no-native-debug-source-joins",
+                "original_result_sha256": note["original_result_sha256"],
+                "original_comparison_sha256": note["original_comparison_sha256"],
+                "unmapped_roots": note["unmapped_roots"], "observed_mapping_gaps": note["observed_mapping_gaps"],
+            })
+    except (OSError, RuntimeError, ValueError, TimeoutExpired) as error:
+        write(output.with_suffix(".unmapped.json"), {
+            "id": item["id"], "input_sha256": item["sha256"], "status": "native-debug-source-attribution-failed",
+            "original_result_sha256": sha(result_path), "diagnostic": str(error)[-2500:],
+        })
+
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("revision", type=Path)
@@ -120,6 +150,7 @@ def main():
     parser.add_argument("--ids-file", type=Path)
     parser.add_argument("--reservation-mib", type=int, required=True)
     parser.add_argument("--slot", type=int, default=5)
+    parser.add_argument("--source-backfill", type=Path, help="record exact native Z3 debug joins before input cleanup")
     parser.add_argument("--deadline", type=int, default=300)
     parser.add_argument("--observer", type=Path, default=OBSERVER)
     parser.add_argument("--adapter", type=Path, default=sweep_run.ADAPTER)
@@ -135,6 +166,8 @@ def main():
     observer = args.observer.resolve(strict=True)
     if not args.destination.resolve().is_relative_to(OPTION):
         parser.error("destination must remain inside Option 1")
+    if args.source_backfill and not args.source_backfill.resolve().is_relative_to(OPTION):
+        parser.error("source backfill must remain inside Option 1")
     args.destination.mkdir(parents=True, exist_ok=True)
     catalog = checked_manifest(args.revision)
     ids = args.ids
@@ -171,6 +204,11 @@ def main():
                             callback = replay_full_cvc5
                         result = conduct(item, module, observer, args.deadline, args.reservation_mib,
                                          True, args.destination, allocation, root_replay=callback)
+                        if (args.source_backfill and item["repo"] == "z3" and result["status"] == "paired"):
+                            result_path = args.destination / case_key / "result.json"
+                            output = args.source_backfill / f"{case_key}.json"
+                            if not output.exists():
+                                backfill_exact_z3(STUDY, item, module, result_path, output, work)
                     receipt = args.destination / case_key / "reconstruction.json"
                     write(receipt, {"case_id": uid, "input_sha256": item["sha256"], **replay})
             except (RuntimeError, ValueError, OSError, CalledProcessError, TimeoutExpired) as error:
