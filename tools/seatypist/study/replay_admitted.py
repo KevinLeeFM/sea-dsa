@@ -53,12 +53,21 @@ def main():
     parser.add_argument("--slot", type=int, choices=range(1, 9), required=True)
     parser.add_argument("--observer", type=Path, required=True)
     parser.add_argument("--manifest", type=Path, required=True)
+    parser.add_argument("--deadline", type=int, default=300)
+    parser.add_argument("--previous-pairs", type=Path)
+    parser.add_argument("--output", type=Path, default=OPTION / "fd-previously-admitted-pairs")
     parser.add_argument("cases", nargs="+", choices=["gzip", "rust"])
     args = parser.parse_args()
     items = checked_manifest(args.manifest)
     source = STUDY / "firedancer/source"
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=source, text=True).strip()
-    dest = OPTION / "fd-previously-admitted-pairs"
+    if args.deadline <= 0:
+        parser.error("the root deadline must be positive")
+    provider = None
+    if args.previous_pairs:
+        from retry_roots import retry_provider
+        provider = retry_provider(args.previous_pairs.resolve(strict=True))
+    dest = args.output.resolve()
     dest.mkdir(exist_ok=True)
     for tag in args.cases:
         recipe = read(STUDY / "results/repository-census/firedancer" / (tag + "-mixed-copy-source-replay.json"))
@@ -68,7 +77,7 @@ def main():
         with case_allocation(dest, row["id"], args.slot, 1536 * 1024**2) as lease:
             with tempfile.TemporaryDirectory(dir=STUDY / "tmp", prefix="flow-admitted-") as tmp:
                 module = reconstruct(tag, recipe, source, Path(tmp))
-                result = conduct(row, module, args.observer.resolve(), 300, 1536, True, dest, lease)
+                result = conduct(row, module, args.observer.resolve(), args.deadline, 1536, True, dest, lease, root_replay=provider)
         print(row["id"], result["status"], result.get("checked_facts"), flush=True)
 
 
