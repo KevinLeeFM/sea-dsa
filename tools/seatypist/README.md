@@ -79,3 +79,22 @@ atomic, copy and GEP effects. Every exported exclusion in these controls also
 follows from LLVM's explicit shallow access types. These controls establish no
 additional AA gain. See `fixtures/checked-results.json` for exact input and
 tool identities and `fixtures/base-gep-observation.json` for the field bounds.
+
+## Measuring the full query roster
+
+The query observer accepts `-query-shared-module-aa` to reuse one lazily built
+SeaDSA graph after the module preparation pass. Each function still uses its
+own LLVM AA manager and query context. The default without that flag remains
+the per-function SeaDSA result. Six fixture modules and the exact cvc5
+proof-checker translation unit had identical complete matrix bytes and
+supplier reports in each of 70 arm comparisons between these modes. The
+native control measured 12,127 alias queries per arm.
+
+`paired-shared.py` selects that flag and runs the original stock, LLVM-only,
+and checked arms under each of three AA pipelines, along with standalone
+BasicAA. It verifies the same complete roster before comparing answers. For
+an empty validated exclusion file it omits supplier reports and records that
+scope. For nonempty files it retains aggregate supplier counts, the full
+report digest, and each fact-bearing load receipt. A checked fact outside the
+enumerated supplier set can add a diagnostic while leaving both the supplier
+decision and alias answer unchanged.
