@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+"""Reconcile a whole Option 1 input census against immutable compact case results."""
+import argparse
+from collections import Counter, defaultdict
+from datetime import datetime, timezone
+import hashlib
+import json
+from pathlib import Path
+
+from sweep_census import OPTION, REPOS, RESULTS, STUDY, read, rows, sha, write
+from sweep_source import original_links
+from sweep_inputs import checked_manifest
+from sweep_run import name_digest
+
+PIPELINES = {"seadsa", "combined", "default-seadsa"}
+ERRORS = {"adapter_error", "driver_error", "driver-error", "timeout", "invalid", "unselectable"}
+
+
+def audit_case(path, item):
+    result = read(path)
+    uid, expected = item["id"], item["sha256"]
+    if (result["case_id"], result["input_sha256"]) != (uid, expected) or (
+        path.parent.name != hashlib.sha256(uid.encode()).hexdigest()
+    ):
+        raise ValueError(f"Case identity differs: {path}")
+    record = {"result": path.relative_to(STUDY).as_posix(), "result_sha256": sha(path), "status": result["status"]}
+    if not result["status"].startswith("paired"):
+        return {**record, "reason": result.get("reason")}
+    ledger, sidecar, matrix = (path.with_name(name) for name in ("root-outcomes.jsonl.gz", "facts.json", "comparison.json"))
+    for p, key in ((ledger, "root_outcomes_sha256"), (sidecar, "sidecar_sha256"), (matrix, "paired_result_sha256")):
+        if sha(p) != result[key]:
+            raise ValueError(f"Case evidence digest differs: {p}")
+    names, facts = [], []
+    admissions, coverage, reasons = Counter(), Counter(), Counter()
+    for index, root in rows(ledger):
+        if root["input_sha256"] != expected or root["ordered_root_index"] != index - 1:
+            raise ValueError(f"Root does not match the frozen module and ordered output: {ledger}:{index}")
+        admission = root["admission"]
+        scope = root["coverage"]["status"]
+        admissions[admission["status"]] += 1
+        coverage[scope] += 1
+        if admission.get("reason"):
+            reasons[admission["reason"].partition(" at function ")[0].splitlines()[0]] += 1
+        names.append(root["root"])
+        if root["exclusions"] and (scope != "covered" or admission["status"] != "admitted" or
+                                   admission["precision"] != "certifiedExactUpperBound"):
+            raise ValueError(f"Uncovered root supplies exclusions: {ledger}:{index}")
+        if any(fact["function"] != root["root"] for fact in root["exclusions"]):
+            raise ValueError(f"Wrong function on checked fact: {ledger}:{index}")
+        facts.extend(root["exclusions"])
+    if (len(set(names)) != len(names) or len(names) != result["root_count"]
+        or admissions != result["admission"] or coverage != result["bridge_coverage"]):
+        raise ValueError(f"Ordered producer results do not reconcile: {path}")
+    payload = read(sidecar)
+    submitted = ([fact for envelope in payload["root_envelopes"] for fact in envelope["exclusions"]]
+                 if "root_envelopes" in payload else payload["exclusions"])
+    if payload["input_sha256"] != expected or payload["data_layout"] != result["data_layout"] or submitted != facts or len(facts) != result["checked_facts"]:
+        raise ValueError(f"Submitted sidecar differs from checked root outcomes: {path}")
+    comparison = read(matrix)
+    if (comparison["input_sha256"] != expected or comparison["facts_sha256"] != result["sidecar_sha256"]
+        or comparison["observer_sha256"] != result["tool_sha256"]["observer"] or set(comparison["pipelines"]) != PIPELINES):
+        raise ValueError(f"Observer, input, sidecar, or pipelines differ: {path}")
+    identities = {(arm["definitions"], arm["queries"], arm["inventory_sha256"])
+                  for arm in comparison["pipelines"].values()}
+    observed_names = {arm.get("sorted_definition_names_sha256") for arm in comparison["pipelines"].values()}
+    name_hash = name_digest(sorted(names))
+    if len(identities) != 1 or observed_names not in ({None}, {name_hash}):
+        raise ValueError(f"Alias arms differ in the exact fixed query or producer-root population: {path}")
+    definitions, queries, _ = identities.pop()
+    if definitions != len(names):
+        raise ValueError(f"Alias and producer definition counts differ: {path}")
+    errors = sum(admissions[status] for status in ERRORS)
+    if errors != result["incomplete_producer_roots"] or bool(errors) != (result["status"] == "paired_with_producer_gaps"):
+        raise ValueError(f"Producer gaps disagreed with the pair status: {path}")
+    changes = {}
+    for label, arm in comparison["pipelines"].items():
+        counts = arm["transition_counts_stock_llvm_guided_basic"]
+        changes[label] = {"all": sum(counts.values()),
+                          "llvm_only": sum(n for key, n in counts.items() if key[0] != key[1]),
+                          "checked_changed": sum(n for key, n in counts.items() if key[1] != key[2]),
+                          "checked_may_to_definite": sum(n for key, n in counts.items() if key[1] == "m" and key[2] != "m"),
+                          "checked_definite_to_may": sum(n for key, n in counts.items() if key[1] != "m" and key[2] == "m"),
+                          "checked_gain_beyond_basic": sum(n for key, n in counts.items() if key[1] == key[3] == "m" and key[2] != "m")}
+    if sum(n["all"] for n in changes.values()) != len(comparison["changed_queries"]):
+        raise ValueError(f"Compact query transitions are incomplete: {path}")
+    return {**record, "roots": definitions, "queries": queries, "admissions": admissions, "bridge_coverage": coverage,
+            "checked_facts": len(facts), "producer_errors": errors, "diagnostics": reasons,
+            "exact_evaluator_names": observed_names == {name_hash}, "changes": changes,
+            "historical_disagreements": [x for x in result["historical_inventory_comparison"] if False in x.values()]}
+
+
+def source_denominators():
+    nearest = read(RESULTS / "first-batch-totals.json")["production"]
+    return {"firedancer": nearest["firedancer"]["inventoried_production_definitions"],
+            "stellar-core": nearest["stellar-core"]["inventoried_production_definitions"],
+            "z3": nearest["z3"]["inventoried_production_definitions"],
+            "nki-library": nearest["nki-library"]["inventoried_production_definitions"],
+            "coreMQTT": read(RESULTS / "repository-census/coreMQTT/census-status.json")["lexical_definitions_by_origin"]["upstream"],
+            "s2n-tls": read(RESULTS / "repository-census/s2n-tls/census-status.json")["lexical_definitions_by_origin"]["upstream"],
+            "cvc5": read(STUDY / "mandatory/cvc5/evidence/unrestricted/case-audit.json")[
+                "compiler_backed_production_definition_fraction"]["tracked_lexical_production_definition_candidates"],
+            "sel4": None}
+
+
+def prepare_source_links(verified, manifest):
+    measured = defaultdict(set)
+    for uid, info in verified.items():
+        measured[manifest[uid]["repo"]].add(hashlib.sha256(uid.encode()).hexdigest())
+    for repo, uid, checksum, name, lexical_id, source in original_links(measured):
+        scope = verified.get(uid)
+        if scope and checksum == manifest[uid]["sha256"] and name in scope["root_names"]:
+            yield {"repo": repo, "id": uid, "input_sha256": checksum, "root": name, "source_id": lexical_id,
+                   "source_evidence": source.relative_to(STUDY).as_posix()}
+    for uid, info in verified.items():
+        case = STUDY / info["result"]
+        outcome = read(case)
+        mapping = case.with_name("source-map.json")
+        if not mapping.is_file():
+            continue
+        card = manifest[uid]
+        if outcome["source_map_sha256"] != sha(mapping):
+            raise ValueError(f"Source mapping SHA differs: {mapping}")
+        payload = read(mapping)
+        if (payload["id"], payload["input_sha256"]) != (uid, card["sha256"]):
+            raise ValueError(f"Source mapping lacks exact replay identity: {mapping}")
+        for relation in payload["relations"]:
+            if relation["root"] not in info["root_names"]:
+                raise ValueError(f"Source mapping names a root absent from paired coverage: {mapping}")
+            yield {"repo": card["repo"], "id": uid, "input_sha256": card["sha256"], "root": relation["root"],
+                   "source_id": relation["source_id"], "source_evidence": mapping.relative_to(STUDY).as_posix()}
+
+
+def audit(revision, runs, output):
+    manifest = checked_manifest(revision)
+    attempts = defaultdict(list)
+    verified = {}
+    for run in runs:
+        for path in sorted(run.glob("*/result.json")):
+            uid = read(path)["case_id"]
+            receipt = audit_case(path, manifest[uid])
+            attempts[uid].append(receipt)
+            if receipt.get("exact_evaluator_names"):
+                verified[uid] = {**receipt, "root_names": {row["root"] for _, row in rows(path.with_name("root-outcomes.jsonl.gz"))}}
+    repo = {name: {"dispositions": Counter(), "observed": Counter(), "producer_reasons": Counter()} for name in REPOS}
+    ledger = []
+    for uid, item in sorted(manifest.items()):
+        records = attempts[uid]
+        best = max(records, key=lambda r: (r["status"] == "paired", r.get("exact_evaluator_names", False),
+                                          r["status"] == "paired_with_producer_gaps"), default=None)
+        state = "registered_waiting" if best is None else best["status"]
+        local = repo[item["repo"]]
+        if best and state.startswith("paired"):
+            if state == "paired" and not best["exact_evaluator_names"]:
+                state = "paired_unverified_definition_names"
+            for field in ("roots", "queries", "checked_facts", "producer_errors"):
+                local["observed"][field] += best[field]
+            for field in ("admissions", "bridge_coverage"):
+                local["observed"].update({field + "/" + key: count for key, count in best[field].items()})
+            local["producer_reasons"].update(best["diagnostics"])
+        local["dispositions"][state] += 1
+        ledger.append({"id": uid, "repo": item["repo"], "sha256": item["sha256"], "status": state, "attempts": records})
+    output.mkdir()
+    write(output / "input-coverage.jsonl.gz", ledger, compressed=True)
+    source_links = list(prepare_source_links(verified, manifest))
+    write(output / "source-coverage.jsonl.gz", source_links, compressed=True)
+    matched = defaultdict(set)
+    for relation in source_links:
+        matched[relation["repo"]].add(relation["source_id"])
+    for name, denominator in source_denominators().items():
+        repo[name]["inventoried_production_denominator"] = denominator
+        repo[name]["exact_joined_production_definitions_lower_bound"] = len(matched[name])
+    summary = {"created_utc": datetime.now(timezone.utc).isoformat(), "repositories": repo,
+               "registered_input_coverage_complete": all(r.get("status") == "paired" for r in ledger),
+               "scope": "Input and actual alias coverage. Open build obligations and raw source denominator remain separate.",
+               "target_obligations": str(revision / "target-obligations.jsonl.gz"),
+               "input_coverage_sha256": sha(output / "input-coverage.jsonl.gz"),
+               "source_coverage_sha256": sha(output / "source-coverage.jsonl.gz")}
+    write(output / "summary.json", summary)
+    return summary
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("revision", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("runs", type=Path, nargs="+")
+    args = parser.parse_args()
+    if args.output.exists() or not args.output.resolve().is_relative_to(OPTION):
+        parser.error("select a fresh directory under Option 1")
+    summary = audit(args.revision, args.runs, args.output)
+    print(json.dumps(summary, sort_keys=True, indent=2))
+    return not summary["registered_input_coverage_complete"]
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
