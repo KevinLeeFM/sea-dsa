@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import shlex
 from pathlib import Path
 import subprocess
 import sys
@@ -14,6 +15,7 @@ STUDY = OPTION.parent
 STELLAR = STUDY / "stellar-core"
 sys.path.insert(0, str(OPTION))
 from sweep_run import SweepHold, case_allocation, checked_manifest, conduct  # noqa: E402
+from stellar_scope import scoped_roots  # noqa: E402
 
 LLVM = STELLAR / "deps/usr/lib/llvm-18/bin"
 KINDS = {"translation-unit", "static-library", "executable", "shared-library"}
@@ -46,8 +48,8 @@ def write(path, value):
             tmp.unlink(missing_ok=True)
 
 
-def run(argv, work):
-    completed = subprocess.run(argv, cwd=work, capture_output=True, text=True, timeout=300)
+def run(argv, work, env=None):
+    completed = subprocess.run(argv, cwd=work, env=env, capture_output=True, text=True, timeout=300)
     if completed.returncode:
         raise RuntimeError(f"native validation failed ({completed.returncode}): "
                            f"{argv}: {completed.stderr[-2500:]}")
@@ -68,6 +70,81 @@ def intact_native(item):
                 return physical, modules[0]
         return None
     return native, None
+
+
+def ready_vendor_rule(item):
+    # First support genuine single-TU check executables in the primary
+    # generated sodium graph. Other packages can have multiple compile/link
+    # commands and require their own exact prerequisite accounting.
+    target = Path(item["target"])
+    if (item["configuration"] != "linux-tests-native-ir" or item["kind"] != "executable"
+        or target.parent.as_posix() != "lib/libsodium/test/default"):
+        return None
+    directory = STELLAR / "builds" / item["configuration"] / target.parent
+    if not (directory / "Makefile").is_file():
+        return None
+    prerequisite = directory / "../../src/libsodium/.libs/libsodium.a"
+    return (directory, prerequisite.resolve()) if prerequisite.is_file() else None
+
+
+def materialize_vendor(item, work):
+    directory, prerequisite = ready_vendor_rule(item)
+    target = Path(item["target"]).name
+    build_args = ["make", "-n", "--no-print-directory", "-j1", "V=1",
+                  f"LDFLAGS=--ld-path={LLVM}/ld.lld -Wl,--threads=1 -Wl,--save-temps=preopt", target]
+    original = run(build_args, directory)
+    compile_rows = [line.strip().removesuffix(" &&\\") for line in original.splitlines()
+                    if line.lstrip().startswith("clang-ir ")]
+    link_rows = [line.strip() for line in original.splitlines() if " --mode=link " in line]
+    if len(compile_rows) != 1 or len(link_rows) != 1:
+        raise ValueError("upstream check does not have one compile and one native link")
+    compile_argv = shlex.split(compile_rows[0])
+    link_argv = shlex.split(link_rows[0])
+    objname = target + ".o"
+    if (compile_argv[0] != "clang-ir" or "-c" not in compile_argv
+        or compile_argv[compile_argv.index("-o") + 1] != objname
+        or compile_argv[compile_argv.index("-MF") + 1] != "$depbase.Tpo"
+        or link_argv[link_argv.index("-o") + 1] != target or link_argv.count(objname) != 1
+        or "../../src/libsodium/libsodium.la" not in link_argv):
+        raise ValueError("unexpected upstream libsodium compile/link operands")
+    obj = work / objname
+    executable = work / target
+    compile_argv[compile_argv.index("-o") + 1] = str(obj)
+    compile_argv[compile_argv.index("-MF") + 1] = str(work / (target + ".d"))
+    link_argv[link_argv.index("-o") + 1] = str(executable)
+    link_argv[link_argv.index(objname)] = str(obj)
+    env = {**os.environ, "PATH": str(STELLAR / "commands") + os.pathsep + os.environ["PATH"],
+           "TMPDIR": str(work), "STELLAR_ORDINARY_BUILD": "1"}
+    run(compile_argv, directory, env)
+    run(link_argv, directory, env)
+    preopts = tuple(work.glob(target + ".*.*.preopt.bc"))
+    if len(preopts) != 1:
+        raise ValueError("actual native vendor link did not yield one LLVM preopt module")
+    with executable.open("rb") as source:
+        if source.read(4) != b"\x7fELF":
+            raise ValueError("actual native vendor link did not emit ELF")
+    evidence = {"method": "upstream-generated-compile-link",
+                "native_sha256": sha(executable), "native_bytes": executable.stat().st_size,
+                "native_profile": item["configuration"], "kind": item["kind"],
+                "native_recipe_cwd": str(directory), "make_dry_run_argv": build_args,
+                "upstream_makefile_sha256": sha(directory / "Makefile"),
+                "prerequisite_sha256": sha(prerequisite), "object_sha256": sha(obj),
+                "compile_argv": compile_argv, "link_argv": link_argv}
+    return preopts[0], evidence
+
+
+def verify_module(module, item, work, evidence):
+    run([LLVM / "opt", "-passes=verify", "-disable-output", module], work)
+    symbols = run([LLVM / "llvm-nm", "--defined-only", "--format=just-symbols", module], work)
+    if not symbols.strip():
+        raise ValueError("captured input has no defined LLVM symbols")
+    if item["kind"] == "executable" and "main" not in symbols.splitlines():
+        raise ValueError("actual upstream executable has no defined LLVM main")
+    actual = sha(module)
+    evidence.update(input_sha256=actual, expected_sha256=item["sha256"],
+                    input_bytes=module.stat().st_size, defined_symbols=len(symbols.splitlines()),
+                    exact=actual == item["sha256"])
+    return module, evidence
 
 
 def materialize(item, work):
@@ -95,15 +172,7 @@ def materialize(item, work):
             if stream.read(4) != b"\x7fELF":
                 raise ValueError("native paired executable or shared object is not ELF")
         evidence["elf_note"] = run([LLVM / "llvm-readelf", "-h", "-d", native], work)
-    run([LLVM / "opt", "-passes=verify", "-disable-output", module], work)
-    symbols = run([LLVM / "llvm-nm", "--defined-only", "--format=just-symbols", module], work)
-    if not symbols.strip():
-        raise ValueError("captured input has no defined LLVM symbols")
-    actual = sha(module)
-    evidence.update(input_sha256=actual, expected_sha256=item["sha256"],
-                    input_bytes=module.stat().st_size, defined_symbols=len(symbols.splitlines()),
-                    exact=actual == item["sha256"])
-    return module, evidence
+    return verify_module(module, item, work, evidence)
 
 
 def registration(item, receipt, all_items):
@@ -136,21 +205,25 @@ def main():
     parser.add_argument("--limit", type=int)
     parser.add_argument("--id", action="append")
     parser.add_argument("--prepare-only", action="store_true")
+    parser.add_argument("--vendor-checks", action="store_true")
+    parser.add_argument("--scope-preflight", action="store_true",
+                        help="Measure all alias queries and invoke Lean on bridge-eligible roots only")
     args = parser.parse_args()
     args.observer = args.observer.resolve(strict=True)
     if not args.destination.resolve().is_relative_to(OPTION):
         parser.error("result destination must be in the Option 1 study")
     items = checked_manifest(args.revision)
     existing = {row["id"] for row in read(args.ready)}
+    ready = ready_vendor_rule if args.vendor_checks else intact_native
     cohort = [row for uid, row in items.items()
               if row["repo"] == "stellar-core" and uid not in existing
-              and (not args.id or uid in args.id) and intact_native(row)]
+              and (not args.id or uid in args.id) and ready(row)]
     if not cohort:
         parser.error("no selected unqueued materialized native inputs")
     revision = run(["git", "-C", STELLAR / "sources", "rev-parse", "HEAD"], OPTION).strip()
     args.destination.mkdir(exist_ok=True)
     failures = False
-    cohort.sort(key=lambda row: (intact_native(row)[0].stat().st_size, row["id"]))
+    cohort.sort(key=lambda row: (0 if args.vendor_checks else intact_native(row)[0].stat().st_size, row["id"]))
     for item in cohort[:args.limit]:
         uid = item["id"]
         receipt_name = hashlib.sha256(uid.encode()).hexdigest() + ".json"
@@ -161,7 +234,11 @@ def main():
         try:
             with case_allocation(args.destination, uid, args.slot, args.reservation_mib * 1024**2) as allocation:
                 with tempfile.TemporaryDirectory(dir=OPTION / "work", prefix="stellar-native-") as tmp:
-                    module, proof = materialize(item, Path(tmp))
+                    if args.vendor_checks:
+                        module, proof = materialize_vendor(item, Path(tmp))
+                        module, proof = verify_module(module, item, Path(tmp), proof)
+                    else:
+                        module, proof = materialize(item, Path(tmp))
                     record["source_replay"] = proof
                     entry = registration(item, proof, items)
                     record["case_id"] = entry["id"]
@@ -172,7 +249,8 @@ def main():
                     record["status"] = "native-ready"
                     if not args.prepare_only:
                         paired = conduct(entry, module, args.observer, args.deadline,
-                                         args.reservation_mib, True, args.destination, allocation)
+                                         args.reservation_mib, True, args.destination, allocation,
+                                         root_replay=scoped_roots if args.scope_preflight else None)
                         record["status"] = paired["status"]
                         record["pair_reason"] = paired.get("reason")
         except SweepHold as error:
