@@ -89,14 +89,17 @@ def audit_case(path, item, roster_backfills):
         if sha(recorded) != result["frontend_controls_sha256"]:
             raise ValueError(f"Frontend control receipt differs: {path}")
         control = read(recorded)
-        if ("certified_per_root_i1_rejections" in control and
-            (control["certified_per_root_i1_rejections"] != certified_frontend_rejections or
-             control["full_producer_roots"] + certified_frontend_rejections != len(names))):
-            raise ValueError(f"Certified frontend/probe counts disagree with the full root ledger: {path}")
+        count_fields = {"certified_per_root_i1_rejections", "certified_per_root_i32_rejections",
+                        "certified_per_root_constructor_rejections", "fresh_exact_translation_rejections"}
+        present = count_fields.intersection(control)
+        if present:
+            from_reader = sum(control[field] for field in present)
+            if from_reader != certified_frontend_rejections or control["full_producer_roots"] + from_reader != len(names):
+                raise ValueError(f"Certified frontend/probe counts disagree with the full root ledger: {path}")
     payload = read(sidecar)
     submitted = ([fact for envelope in payload["root_envelopes"] for fact in envelope["exclusions"]]
                  if "root_envelopes" in payload else payload["exclusions"])
-    if payload["input_sha256"] != expected or payload["data_layout"] != result["data_layout"] or submitted != facts or len(facts) != result["checked_facts"]:
+    if payload["input_sha256"] != expected or payload["data_layout"] != result["data_layout"] or submitted != facts or payload["exclusions"] != facts or len(facts) != result["checked_facts"]:
         raise ValueError(f"Submitted sidecar differs from checked root outcomes: {path}")
     comparison = read(matrix)
     if (comparison["input_sha256"] != expected or comparison["facts_sha256"] != result["sidecar_sha256"]
