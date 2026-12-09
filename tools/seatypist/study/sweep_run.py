@@ -84,7 +84,7 @@ def case_allocation(destination, uid, requested_slot, reserve):
                 fcntl.flock(lease, fcntl.LOCK_UN)
 
 
-def run(argv, work, timeout):
+def run(argv, work, timeout, storage_checkpoint=None):
     # A deadline covers the child tree, including the producer and LLVM observer.
     # File-backed stderr cannot block a child that fails while writing diagnostics.
     env = {**os.environ, "TMPDIR": str(work), "PYTHONDONTWRITEBYTECODE": "1", "LC_ALL": "C"}
@@ -92,7 +92,20 @@ def run(argv, work, timeout):
         with subprocess.Popen(argv, cwd=work, start_new_session=True, env=env,
                               stdout=subprocess.PIPE, stderr=diagnostics) as child:
             try:
-                data, _ = child.communicate(timeout=timeout)
+                if storage_checkpoint is None:
+                    data, _ = child.communicate(timeout=timeout)
+                else:
+                    # The whole-module comparison is uncapped in time. Enforce
+                    # the shared storage checkpoint while matrices are growing.
+                    from artifacts import usage
+                    while True:
+                        try:
+                            data, _ = child.communicate(timeout=30)
+                            break
+                        except subprocess.TimeoutExpired:
+                            actual = usage()
+                            if actual >= storage_checkpoint:
+                                raise SweepHold(f"Study storage checkpoint reached at {actual} bytes")
             except BaseException:
                 if child.poll() is None:
                     os.killpg(child.pid, signal.SIGKILL)
@@ -308,10 +321,11 @@ def conduct(item, direct, observer, deadline, reservation_mib, pair, destination
                 record["sidecar_sha256"] = sha(facts_path)
                 pair_result = None
                 if pair:
+                    from artifacts import report_threshold
                     output = stage / "comparison.json"
                     code, _, diagnostic = run([sys.executable, "-B", paired_path, "--observer", observer,
                                                 "--input", source, "--facts", facts_path, "--output", output,
-                                                "--scratch", work], work, 60 * 60)
+                                                "--scratch", work], work, None, storage_checkpoint=report_threshold())
                     if code or not output.is_file():
                         raise RuntimeError(f"Paired observer failed ({code}): {diagnostic}")
                     pair_result = read(output)
@@ -346,7 +360,7 @@ def conduct(item, direct, observer, deadline, reservation_mib, pair, destination
                     "paired_with_producer_gaps" if pair else "producer_stage_complete")
         except BaseException as error:
             record.update(status="failed", error_type=type(error).__name__, reason=str(error)[-3000:])
-            if isinstance(error, (KeyboardInterrupt, SystemExit)):
+            if isinstance(error, (KeyboardInterrupt, SystemExit, SweepHold)):
                 raise
         write(stage / "result.json", record)
         os.replace(stage, case)
