@@ -1,12 +1,14 @@
 #include "seadsa/OrdinaryValueFlow.hh"
 
 #include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/IR/CFG.h"
 #include "llvm/IR/Constants.h"
+#include "llvm/IR/InstIterator.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IRReader/IRReader.h"
@@ -247,6 +249,54 @@ bool validWitness(const json::Object &fact, const json::Object &load) {
          *witnessKind == *access && fact.getString("store_access") != *access;
 }
 
+bool closedOriginalRoot(const Function &function) {
+  if (function.isDeclaration() || function.isVarArg() ||
+      function.hasPersonalityFn() || function.hasGC())
+    return false;
+  for (const Instruction &inst : instructions(function)) {
+    if (inst.hasMetadata()) return false;
+    for (const Use &use : inst.operands())
+      if (isa<GlobalValue, ConstantExpr, BlockAddress>(use.get())) return false;
+    if (const auto *load = dyn_cast<LoadInst>(&inst)) {
+      if (!load->isSimple()) return false;
+      continue;
+    }
+    if (const auto *store = dyn_cast<StoreInst>(&inst)) {
+      if (!store->isSimple()) return false;
+      continue;
+    }
+    switch (inst.getOpcode()) {
+    case Instruction::Alloca:
+    case Instruction::Br:
+    case Instruction::Ret:
+    case Instruction::PHI:
+    case Instruction::Select:
+    case Instruction::ICmp:
+    case Instruction::FCmp:
+    case Instruction::Add:
+    case Instruction::Sub:
+    case Instruction::Mul:
+    case Instruction::And:
+    case Instruction::Or:
+    case Instruction::Xor:
+    case Instruction::ZExt:
+    case Instruction::SExt:
+    case Instruction::Trunc:
+    case Instruction::FPToSI:
+    case Instruction::FPToUI:
+    case Instruction::SIToFP:
+    case Instruction::UIToFP:
+    case Instruction::FAdd:
+    case Instruction::FSub:
+    case Instruction::FMul:
+      break;
+    default:
+      return false;
+    }
+  }
+  return true;
+}
+
 struct Position {
   unsigned block;
   unsigned instruction;
@@ -356,37 +406,68 @@ OrdinaryValueFlow::create(Module &module, StringRef input, StringRef sidecar) {
       return invalid("ordinary-value-flow sidecar input or layout mismatch");
     const auto *exclusions = object->getArray("exclusions");
     if (!exclusions) return invalid("ordinary-value-flow sidecar lacks exclusions");
-    if (!exclusions->empty()) {
-      auto root = object->getString("root");
-      const auto *coverage = object->getObject("coverage");
-      const auto *admission = object->getObject("admission");
-      if (object->getString("theorem") !=
-              "SeaTypist.Draft.Inference.Proof.inferCheckedModule_no_confused_value_flow" ||
-          !coverage || coverage->getString("status") != "covered" ||
-          !admission || admission->getString("status") != "admitted" ||
-          admission->getString("precision") != "certifiedExactUpperBound" ||
-          !object->getObject("checked_artifacts") || !root ||
-          object->getString("data_layout") != module.getDataLayoutStr() ||
-          object->getString("target_triple") != module.getTargetTriple() ||
-          module.size() != 1 || !module.global_empty() ||
-          !module.alias_empty() || !module.ifunc_empty())
-        return invalid("ordinary-value-flow lacks exact covered program evidence");
+    SmallVector<const json::Object *, 4> envelopes;
+    if (const auto *roots = object->getArray("root_envelopes")) {
+      for (const auto &value : *roots) {
+        const auto *envelope = value.getAsObject();
+        if (!envelope)
+          return invalid("ordinary-value-flow root envelope must be an object");
+        envelopes.push_back(envelope);
+      }
+    } else if (!exclusions->empty()) {
+      envelopes.push_back(object);
+    }
+    if (!envelopes.empty()) {
       LLVMContext context;
       SMDiagnostic diagnostic;
       auto snapshot = parseIR((*bytes)->getMemBufferRef(), diagnostic, context);
       if (!snapshot || fingerprint(*snapshot) != state->original)
         return invalid("ordinary-value-flow parsed module differs from the hashed input");
+    }
+    DenseSet<const Function *> coveredRoots;
+    const int64_t definitionCount = llvm::count_if(module, [](const Function &function) {
+      return !function.isDeclaration();
+    });
+    size_t flattened = 0;
+    for (const json::Object *envelope : envelopes) {
+      auto root = envelope->getString("root");
+      const Function *function = root ? module.getFunction(*root) : nullptr;
+      const auto *coverage = envelope->getObject("coverage");
+      const auto *admission = envelope->getObject("admission");
+      const auto *rootFacts = envelope->getArray("exclusions");
+      if (envelope->getString("schema") != "seatypist-ordinary-value-flow-v1" ||
+          envelope->getString("input_sha256") != object->getString("input_sha256") ||
+          envelope->getString("theorem") !=
+              "SeaTypist.Draft.Inference.Proof.inferCheckedModule_no_confused_value_flow" ||
+          !coverage || coverage->getString("status") != "covered" ||
+          !admission || admission->getString("status") != "admitted" ||
+          admission->getString("precision") != "certifiedExactUpperBound" ||
+          !envelope->getObject("checked_artifacts") || !function ||
+          !rootFacts || rootFacts->empty() ||
+          envelope->getString("data_layout") != module.getDataLayoutStr() ||
+          envelope->getString("target_triple") != module.getTargetTriple() ||
+          !module.getModuleInlineAsm().empty() ||
+          !closedOriginalRoot(*function) || !coveredRoots.insert(function).second)
+        return invalid("ordinary-value-flow lacks exact covered program evidence");
+      if (coverage->getString("scope") == "closed-original-root") {
+        if (coverage->getInteger("original_definition_count") != definitionCount ||
+            coverage->getInteger("checked_definition_count") != 1 ||
+            coverage->getBoolean("unknown_suppliers_retained") != true)
+          return invalid("ordinary-value-flow root coverage differs");
+      } else if (module.size() != 1 || !module.global_empty() ||
+                 !module.alias_empty() || !module.ifunc_empty()) {
+        return invalid("ordinary-value-flow lacks a closed-root bridge");
+      }
 
-      for (const auto &entry : *exclusions) {
+      for (const auto &entry : *rootFacts) {
+        if (flattened >= exclusions->size() || entry != (*exclusions)[flattened++])
+          return invalid("ordinary-value-flow flattened exclusions differ");
         const auto *fact = entry.getAsObject();
         if (!fact || fact->getString("function") != *root ||
             fact->getString("proof") != "counterexample-all-access-at" ||
             fact->getString("failed_endpoint") != "load" ||
             fact->getInteger("bit_offset") != 0)
           return invalid("invalid ordinary-value-flow proof record");
-        const Function *function = module.getFunction(*root);
-        if (!function || function->isDeclaration())
-          return invalid("ordinary-value-flow function not found");
         const auto *storeEndpoint = fact->getObject("store");
         const auto *loadEndpoint = fact->getObject("load");
         auto storeInst = resolve(*function, storeEndpoint);
@@ -412,6 +493,8 @@ OrdinaryValueFlow::create(Module &module, StringRef input, StringRef sidecar) {
           return invalid("duplicate ordinary-value-flow exclusion");
       }
     }
+    if (flattened != exclusions->size())
+      return invalid("ordinary-value-flow exclusions lack a root envelope");
   }
   return std::shared_ptr<OrdinaryValueFlow>(new OrdinaryValueFlow(std::move(state)));
 }
