@@ -29,6 +29,7 @@ PROFILE_BUILDS = {
     "linux-thread-jitter": "linux-thread-jitter",
     "linux-aarch64-sodium": "linux-aarch64-sodium",
     "linux-aarch64-emulated": "linux-aarch64-emulated",
+    "linux-libsodium-shared-native-ir": "linux-libsodium-shared-native-ir",
 }
 
 
@@ -84,7 +85,8 @@ def ready_vendor_rule(item):
     # commands and require their own exact prerequisite accounting.
     target = Path(item["target"])
     profile = item["configuration"]
-    if profile == "linux-aarch64-sodium":
+    shared = profile == "linux-libsodium-shared-native-ir"
+    if shared or profile == "linux-aarch64-sodium":
         test_dir = "test/default"
     elif profile in {"linux-tests-native-ir", "linux-prod-native-ir", "linux-aarch64-emulated",
                      "linux-no-spdlog", "linux-thread-jitter"}:
@@ -96,7 +98,21 @@ def ready_vendor_rule(item):
     directory = STELLAR / "builds" / item["configuration"] / target.parent
     if not (directory / "Makefile").is_file():
         return None
-    prerequisite = directory / "../../src/libsodium/.libs/libsodium.a"
+    library = directory / "../../src/libsodium"
+    if shared:
+        descriptor = library / "libsodium.la"
+        if not descriptor.is_file():
+            return None
+        line = next((line for line in descriptor.read_text().splitlines()
+                     if line.startswith("dlname=")), None)
+        if line is None:
+            return None
+        name = shlex.split(line.split("=", 1)[1])
+        if len(name) != 1 or Path(name[0]).name != name[0]:
+            return None
+        prerequisite = library / ".libs" / name[0]
+    else:
+        prerequisite = library / ".libs/libsodium.a"
     return (directory, prerequisite.resolve()) if prerequisite.is_file() else None
 
 
@@ -132,18 +148,23 @@ def materialize_vendor(item, work):
            "TMPDIR": str(work), "STELLAR_ORDINARY_BUILD": "1"}
     run(compile_argv, directory, env)
     run(link_argv, directory, env)
-    preopts = tuple(work.glob(target + ".*.*.preopt.bc"))
+    preopts = [module for parent in (work, work / ".libs")
+               for module in parent.glob(target + ".*.*.preopt.bc")]
     if len(preopts) != 1:
         raise ValueError("actual native vendor link did not yield one LLVM preopt module")
+    executable = preopts[0].parent / target
     with executable.open("rb") as source:
         if source.read(4) != b"\x7fELF":
             raise ValueError("actual native vendor link did not emit ELF")
+    elf = run([LLVM / "llvm-readelf", "-h", "-d", executable], work)
+    if item["configuration"] == "linux-libsodium-shared-native-ir" and "libsodium.so" not in elf:
+        raise ValueError("genuine shared test has no dynamic dependency on libsodium")
     evidence = {"method": "upstream-generated-compile-link",
                 "native_sha256": sha(executable), "native_bytes": executable.stat().st_size,
                 "native_profile": item["configuration"], "kind": item["kind"],
                 "native_recipe_cwd": str(directory), "make_dry_run_argv": build_args,
                 "upstream_makefile_sha256": sha(directory / "Makefile"),
-                "prerequisite_sha256": sha(prerequisite), "object_sha256": sha(obj),
+                "elf_note": elf, "prerequisite_sha256": sha(prerequisite), "object_sha256": sha(obj),
                 "compile_argv": compile_argv, "link_argv": link_argv}
     return preopts[0], evidence
 
@@ -220,6 +241,7 @@ def main():
     parser.add_argument("--slot", type=int, default=6)
     parser.add_argument("--limit", type=int)
     parser.add_argument("--id", action="append")
+    parser.add_argument("--profile", action="append")
     parser.add_argument("--prepare-only", action="store_true")
     parser.add_argument("--vendor-checks", action="store_true")
     parser.add_argument("--scope-preflight", action="store_true",
@@ -235,6 +257,7 @@ def main():
     ready = ready_vendor_rule if args.vendor_checks else intact_native
     cohort = [row for uid, row in items.items()
               if row["repo"] == "stellar-core" and uid not in existing
+              and (not args.profile or row["configuration"] in args.profile)
               and (not args.id or uid in args.id) and ready(row)]
     if not cohort:
         parser.error("no selected unqueued materialized native inputs")

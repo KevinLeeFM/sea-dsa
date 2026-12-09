@@ -15,6 +15,7 @@ PROFILE_FLAGS = {
     "linux-no-spdlog": (True, ["--disable-spdlog"]),
     "linux-thread-jitter": (True, ["--enable-thread-jitter"]),
 }
+SHARED_PROFILE = "linux-libsodium-shared-native-ir"
 ARM_PROFILES = {"linux-aarch64-sodium": ("sodium", "sodium-build"),
                 "linux-aarch64-emulated": ("emulated", "emulated-build")}
 
@@ -28,7 +29,7 @@ def run(argv, environment, log):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("profile", choices=tuple(PROFILE_FLAGS) + tuple(ARM_PROFILES))
+    parser.add_argument("profile", choices=tuple(PROFILE_FLAGS) + tuple(ARM_PROFILES) + (SHARED_PROFILE,))
     parser.add_argument("--reservation-mib", type=int, default=640)
     args = parser.parse_args()
     build = STELLAR / "builds" / args.profile
@@ -37,15 +38,19 @@ def main():
     if build.exists() and not marker.is_file():
         parser.error("refusing to reuse a generated native tree owned by another workflow")
     arm = ARM_PROFILES.get(args.profile)
+    shared = args.profile == SHARED_PROFILE
     pg, flags = PROFILE_FLAGS.get(args.profile, (False, ["--disable-shared"]))
+    if shared:
+        flags = ["--enable-shared", "--disable-static"]
     original = STELLAR.resolve()
     env = {**os.environ, "STELLAR_EMISSION": "ordinary", "STELLAR_JOBS": "1",
            "CARGO_BUILD_JOBS": "1", "STELLAR_USE_PG": str(int(pg))}
     proof = {"profile": args.profile, "configure_flags": flags,
              "source_revision": subprocess.check_output(
                  ["git", "-C", STELLAR / "sources", "rev-parse", "HEAD"], text=True).strip()}
-    component = Path(".") if args.profile == "linux-aarch64-sodium" else Path("lib/libsodium")
-    native = build / component / "src/libsodium/.libs/libsodium.a"
+    component = Path(".") if shared or args.profile == "linux-aarch64-sodium" else Path("lib/libsodium")
+    library_dir = build / component / "src/libsodium/.libs"
+    native = library_dir / ("libsodium.so" if shared else "libsodium.a")
     if native.is_file() and (out / (args.profile + ".json")).is_file():
         return 0
     out.mkdir(exist_ok=True)
@@ -55,7 +60,9 @@ def main():
             build.mkdir(parents=True, exist_ok=True)
             marker.touch(exist_ok=True)
             try:
-                if arm:
+                if shared:
+                    run([original / "commands/build-vendored-shared-native.sh", args.profile], env, log)
+                elif arm:
                     if not (build / "Makefile").is_file():
                         run([original / "commands/arm-cross.sh", arm[0]], env, log)
                     if not native.is_file():
@@ -74,15 +81,23 @@ def main():
                 write(out / (args.profile + ".json"),
                       {**proof, "status": "blocked", "reason": str(error), "diagnostics": log.read()})
                 raise
-            members = subprocess.check_output([LLVM / "llvm-ar", "t", native], text=True).splitlines()
-            if not members:
-                raise ValueError("upstream libsodium prerequisite archive has no members")
-            proof.update(status="archive-ready", config_status_sha256=sha(build / "config.status"),
-                         native_archive_sha256=sha(native), native_archive_bytes=native.stat().st_size,
-                         build_log_sha256=sha(Path(log.name)), ordered_archive_members=members,
-                         live_usage_at_start=allocation[0], reserved_peer_bytes=allocation[1])
+            if shared:
+                elf = subprocess.check_output([LLVM / "llvm-readelf", "-h", "-d", native], text=True)
+                if "libsodium.so" not in elf:
+                    raise ValueError("upstream shared libsodium dependency has no soname")
+                proof["native_elf"] = elf
+            else:
+                members = subprocess.check_output([LLVM / "llvm-ar", "t", native], text=True).splitlines()
+                if not members:
+                    raise ValueError("upstream libsodium prerequisite archive has no members")
+                proof["ordered_archive_members"] = members
+            proof.update(status="shared-library-ready" if shared else "archive-ready",
+                         config_status_sha256=sha(build / "config.status"),
+                         native_prerequisite_sha256=sha(native), native_prerequisite_bytes=native.stat().st_size,
+                         build_log_sha256=sha(Path(log.name)), live_usage_at_start=allocation[0],
+                         reserved_peer_bytes=allocation[1])
             write(out / (args.profile + ".json"), proof)
-    print(f"{args.profile} {proof['native_archive_sha256']} {len(members)}", flush=True)
+    print(f"{args.profile} {proof['status']} {proof['native_prerequisite_sha256']}", flush=True)
     return 0
 
 
