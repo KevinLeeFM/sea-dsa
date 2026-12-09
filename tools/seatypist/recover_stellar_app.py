@@ -6,6 +6,7 @@ from collections import Counter
 import gzip
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -209,6 +210,9 @@ def main():
     args = parser.parse_args()
     if args.paired_driver:
         sweep_runner.PAIRED = args.paired_driver.resolve(strict=True)
+        if sweep_runner.PAIRED.name == "resume_stellar_arms.py":
+            baseline = OPTION / "shared-observer/stellar-app-paired-f300b098.py"
+            os.environ["STELLAR_EXACT_PAIR_DRIVER"] = str(baseline.resolve(strict=True))
     observer = args.observer.resolve(strict=True)
     if not args.destination.resolve().is_relative_to(OPTION):
         parser.error("choose a result destination inside Option 1")

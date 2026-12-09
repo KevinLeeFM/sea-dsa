@@ -43,7 +43,7 @@ def main():
         parser.add_argument("--" + name, type=Path, required=True)
     args = parser.parse_args()
     study = args.scratch.resolve(strict=True).parents[2]
-    baseline = study / "option1/shared-observer/stellar-app-paired-f300b098.py"
+    baseline = Path(os.environ["STELLAR_EXACT_PAIR_DRIVER"]).resolve(strict=True)
     escrow = study / "tmp/stellar-app-arm-checkpoints"
     record = escrow / "arms.json"
     anchors = {"input_sha256": APP_SHA, "observer_sha256": OBSERVER_SHA,
