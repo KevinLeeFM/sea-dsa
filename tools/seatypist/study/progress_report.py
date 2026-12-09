@@ -21,8 +21,12 @@ def publish(audit, destination):
         live=[a for a in row["attempts"] if a["status"].startswith("paired")]
         if live:
             measured[row["id"]]=max(live,key=lambda a:(a["status"]=="paired",a["exact_evaluator_names"]))
+    admissions=Counter()
+    coverage=Counter()
     transitions=Counter()
     for row in measured.values():
+        admissions.update(row["admissions"])
+        coverage.update(row["bridge_coverage"])
         transitions.update(row["changes"]["seadsa"])
     gains=transitions["source_validated_seatypist_gains"]
     basic_missed = 0
@@ -38,6 +42,9 @@ def publish(audit, destination):
            f"Fresh alias comparisons cover **{len(measured):,} of {len(records):,} registered input contexts** "
            f"({unique:,} distinct LLVM inputs), encompassing {count:,} query occurrences. "
            f"SeaTypist contributed {facts:,} checked exclusions in these production pairs.", "",
+           f"Across {sum(admissions.values()):,} root occurrences, SeaTypist admitted {admissions['admitted']:,}. "
+           f"The bridge verified the correspondence between the checked program and the measured LLVM accesses "
+           f"for {coverage['covered']:,} root occurrences. A function can appear in several build contexts.", "",
            "| Precision result | Queries |","|---|---:|",
            f"| Source-validated standalone SeaDSA improvements caused by SeaTypist | {gains:,} |",
            f"| Of those improvements, answers standalone BasicAA could not recover | {basic_missed:,} |",
