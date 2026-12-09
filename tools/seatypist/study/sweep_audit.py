@@ -137,18 +137,25 @@ def audit_case(path, item, roster_backfills):
     changes = {}
     for label, arm in comparison["pipelines"].items():
         counts = arm["transition_counts_stock_llvm_guided_basic"]
-        changes[label] = {"all": sum(counts.values()),
-                          "llvm_only": sum(n for key, n in counts.items() if key[0] != key[1]),
-                          "checked_changed": sum(n for key, n in counts.items() if key[1] != key[2]),
-                          "checked_may_to_definite": sum(n for key, n in counts.items() if key[1] == "m" and key[2] != "m"),
-                          "checked_definite_to_may": sum(n for key, n in counts.items() if key[1] != "m" and key[2] == "m"),
-                          "checked_gain_beyond_basic": sum(n for key, n in counts.items() if key[1] == key[3] == "m" and key[2] != "m")}
-    if sum(n["all"] for n in changes.values()) != len(comparison["changed_queries"]):
+        raw = sum(n for key, n in counts.items() if key[1] != key[2])
+        changes[label] = {
+            "all_observed_discordant_queries": sum(counts.values()),
+            "raw_stock_vs_llvm_only": sum(n for key, n in counts.items() if key[0] != key[1]),
+            "raw_guided_vs_withheld": raw,
+            "raw_guided_may_to_definite": sum(n for key, n in counts.items() if key[1] == "m" and key[2] != "m"),
+            "raw_guided_definite_to_may": sum(n for key, n in counts.items() if key[1] != "m" and key[2] == "m"),
+            "raw_guided_may_to_definite_basic_may": sum(n for key, n in counts.items() if key[1] == key[3] == "m" and key[2] != "m"),
+            "raw_empty_sidecar_discordance": raw if not facts else 0,
+            "raw_nonempty_sidecar_discordance_awaiting_attribution": raw if facts else 0,
+            "source_validated_seatypist_gains": 0,
+        }
+    if sum(n["all_observed_discordant_queries"] for n in changes.values()) != len(comparison["changed_queries"]):
         raise ValueError(f"Compact query transitions are incomplete: {path}")
     return {**record, "roots": definitions, "queries": queries, "admissions": admissions, "bridge_coverage": coverage,
             "checked_facts": len(facts), "producer_errors": errors, "diagnostics": reasons,
             "exact_evaluator_names": observed_names == {name_hash}, "roster_backfill": roster_receipt, "changes": changes,
             "supplier_relation_receipts": supplier_changes(comparison["supplier_evidence"]),
+            "seatypist_attribution_evidence": "no_checked_facts" if not facts else "requires_consumed_site_stable_rerun_and_source_validation",
             "historical_disagreements": [x for x in result["historical_inventory_comparison"] if False in x.values()]}
 
 
@@ -243,7 +250,8 @@ def audit(revision, runs, output, roster_backfills, source_backfills):
             attempts[uid].append(receipt)
             if receipt.get("exact_evaluator_names"):
                 verified[uid] = {**receipt, "root_names": {row["root"] for _, row in rows(path.with_name("root-outcomes.jsonl.gz"))}}
-    repo = {name: {"dispositions": Counter(), "observed": Counter(), "producer_reasons": Counter()} for name in REPOS}
+    repo = {name: {"dispositions": Counter(), "observed": Counter(), "producer_reasons": Counter(),
+                   "alias_observations": {pipeline: Counter() for pipeline in sorted(PIPELINES)}} for name in REPOS}
     ledger = []
     for uid, item in sorted(manifest.items()):
         records = attempts[uid]
@@ -259,6 +267,8 @@ def audit(revision, runs, output, roster_backfills, source_backfills):
             for field in ("admissions", "bridge_coverage"):
                 local["observed"].update({field + "/" + key: count for key, count in best[field].items()})
             local["producer_reasons"].update(best["diagnostics"])
+            for mode, changes in best["changes"].items():
+                local["alias_observations"][mode].update(changes)
         local["dispositions"][state] += 1
         ledger.append({"id": uid, "repo": item["repo"], "sha256": item["sha256"], "status": state, "attempts": records})
     output.mkdir()
@@ -276,6 +286,7 @@ def audit(revision, runs, output, roster_backfills, source_backfills):
     summary = {"created_utc": datetime.now(timezone.utc).isoformat(), "repositories": repo,
                "registered_input_coverage_complete": all(r.get("status") == "paired" for r in ledger),
                "scope": "Exact alias matrix, checked root and separately reported supplier-relation coverage. The supplier reports are scoped to observed ordinary loads. Whole-module SeaDSA graph edges are not represented by this supplier ledger.",
+               "attribution_rule": "Empty sidecars cannot supply a SeaTypist change. No raw delta is credited without an actually consumed checked site, a stable rerun, and source validation.",
                "target_obligations": str(revision / "target-obligations.jsonl.gz"),
                "input_coverage_sha256": sha(output / "input-coverage.jsonl.gz"),
                "source_coverage_sha256": sha(output / "source-coverage.jsonl.gz"),

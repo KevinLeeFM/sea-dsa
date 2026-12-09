@@ -9,6 +9,7 @@ import gzip
 import hashlib
 import inspect
 import json
+import marshal
 import os
 from pathlib import Path
 import re
@@ -29,6 +30,7 @@ FORMALIZATION = Path(os.environ.get("SEATYPIST_FORMALIZATION_ROOT",
 CORE = FORMALIZATION / ".lake/build/bin/module-inference-release"
 FLOW_SCHEMA = "seatypist-ordinary-value-flow-v1"
 SCRATCH = STUDY / "tmp/option1-work"
+RUNNER_SHA256 = sha(Path(__file__).resolve())
 
 class SweepHold(RuntimeError):
     """The current trial cannot start within the existing storage allocation."""
@@ -266,9 +268,10 @@ def snapshot_script(original, local, expected):
 
 def conduct(item, direct, observer, deadline, reservation_mib, pair, destination, allocation, *, root_replay=None):
     fresh_tools = {"producer": sha(LEGACY_PRODUCER), "core": sha(CORE), "adapter": sha(ADAPTER),
-                   "llvm_dis": sha(LLVM / "llvm-dis")}
+                   "llvm_dis": sha(LLVM / "llvm-dis"), "runner": RUNNER_SHA256}
     if root_replay is not None:
         fresh_tools["root_replay"] = sha(Path(inspect.getfile(root_replay)))
+        fresh_tools["loaded_root_replay_bytecode"] = hashlib.sha256(marshal.dumps(root_replay.__code__)).hexdigest()
     if pair:
         fresh_tools.update(observer=sha(observer), paired=sha(PAIRED))
     root_id = hashlib.sha256(item["id"].encode()).hexdigest()
