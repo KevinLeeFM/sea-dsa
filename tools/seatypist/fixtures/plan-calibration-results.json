@@ -1,0 +1,116 @@
+[
+  {
+    "case": "calibration/pointer-copy",
+    "input_sha256": "5b9f6671983067bd0a5ec421eeb704631029d95c27f7a6b75fb52f665f1bb899",
+    "status": "paired",
+    "roots": 1,
+    "admission": {
+      "admitted": 1
+    },
+    "bridge": {
+      "uncovered": 1
+    },
+    "checked_exclusions": 0,
+    "queries": 1,
+    "transitions": {},
+    "result_sha256": "d80fd612f428d89388f3a22959381397ed2072b27f391497aaea2d4ae2b32ed4"
+  },
+  {
+    "case": "calibration/scalar-copy",
+    "input_sha256": "00711c0ee7b2192838004d38cf0518b8df1b120064c99c351f7e09729b663fbe",
+    "status": "paired",
+    "roots": 1,
+    "admission": {
+      "admitted": 1
+    },
+    "bridge": {
+      "uncovered": 1
+    },
+    "checked_exclusions": 0,
+    "queries": 1,
+    "transitions": {},
+    "result_sha256": "3c89a8d1edf8f5849f8c105aa0995bc16430ce9c72d04f954a042840e3d9f975"
+  },
+  {
+    "case": "calibration/tinyvec",
+    "input_sha256": "4d83eec62ee1ffbc69ac711dfe3807f0de004f3984d22a48d16547f1960f8e35",
+    "status": "paired",
+    "roots": 9,
+    "admission": {
+      "admitted": 8,
+      "unsupported": 1
+    },
+    "bridge": {
+      "uncovered": 9
+    },
+    "checked_exclusions": 0,
+    "queries": 190,
+    "transitions": {},
+    "result_sha256": "e6f6b9966a5c6531f979fbba36c7538dc2437f1aa601d30b620cf65b6078087d"
+  },
+  {
+    "case": "calibration/tinyvec-with-synthetic-caller",
+    "input_sha256": "9d8c6184ed75740b3d6da3167a84d60a66e6295a90ac65bfacad26a0ff44c742",
+    "status": "paired",
+    "roots": 10,
+    "admission": {
+      "admitted": 9,
+      "unsupported": 1
+    },
+    "bridge": {
+      "uncovered": 10
+    },
+    "checked_exclusions": 0,
+    "queries": 191,
+    "transitions": {},
+    "result_sha256": "80abf4db67bd2d35818d7cdf9da7f0c5ea834d98341781b7953aa90c87e6c708"
+  },
+  {
+    "case": "calibration/ttl-c-port",
+    "input_sha256": "8f221620dbf7cc40ca68643d2df8c20df8a69bcabc83100f43f62f8c06cd2185",
+    "status": "paired",
+    "roots": 2,
+    "admission": {
+      "unsupported": 2
+    },
+    "bridge": {
+      "uncovered": 2
+    },
+    "checked_exclusions": 0,
+    "queries": 1291,
+    "transitions": {},
+    "result_sha256": "50930bfd6500cb8567613d0e086f1d2a937f70d15528423f9adfc35658ce303c"
+  },
+  {
+    "case": "calibration/xxhash",
+    "input_sha256": "4ca782ee31091202fc0ddc4d9641d169ebc17c0d59f9e83cdccbcd11bb86908c",
+    "status": "paired",
+    "roots": 49,
+    "admission": {
+      "unsupported": 49
+    },
+    "bridge": {
+      "uncovered": 49
+    },
+    "checked_exclusions": 0,
+    "queries": 19150,
+    "transitions": {},
+    "result_sha256": "c4dad330f956b82fd2a5a72ddece1d30a2867dbe084ed86d986490e3281e0d70"
+  },
+  {
+    "case": "calibration/zlib",
+    "input_sha256": "2ca46775aa9ad056f2e826b5f13c8069268fb485cf59599becf2871915fc6bb6",
+    "status": "paired",
+    "roots": 50,
+    "admission": {
+      "unsupported": 50
+    },
+    "bridge": {
+      "uncovered": 50
+    },
+    "checked_exclusions": 0,
+    "queries": 49689,
+    "transitions": {},
+    "result_sha256": "4dfa4b384bcf528c5754309fa8c987b803404707466d6c0de5dcca43a068fb91"
+  }
+]
