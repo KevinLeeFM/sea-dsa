@@ -4,6 +4,8 @@
 2. Validate option 1 on admitted inputs and negative controls, then run the full paired screen on every registered LLVM input for Firedancer, stellar-core, Z3, s2n-tls, cvc5, coreMQTT and seL4. All four former reserves are mandatory independent of outcomes. Keep NKI in the original denominator with approved zero measured LLVM coverage. Include planned calibrations separately from production. Record root-level admission and whether any excluded supplier could affect a real load-result target. Report standalone SeaDSA gains attributable to SeaTypist and the subset standalone BasicAA misses. Reconcile uncovered targets, regressions and failures. With an eight-worker and 40 GiB study-storage ceiling, retain pinned sources, reusable software and compact case results, and discard per-case builds, IR and controls after recording the result.
 3. After completing and reporting option 1, attempt option 3, immutable-object cloning. Compare LLVM initializer and binding evidence alone against the same checks plus an admitted SeaTypist content fact. The existing immutable-global example is the LLVM-only control. Keep option 3 parked during the option 1 implementation and sweep.
 
+Run option 1 as a new sweep. Each reported alias comparison must come from the implemented option 1 evaluator. Identify exact historical producer receipts, freshly run producer checks, and independent LLVM input hashes separately.
+
 
 ## Option 1 implementation and controls
 
