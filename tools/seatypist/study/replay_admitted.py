@@ -9,6 +9,7 @@ import tempfile
 
 from sweep_census import OPTION, STUDY, read, sha
 from sweep_inputs import LLVM, checked_manifest
+import sweep_run
 from sweep_run import case_allocation, conduct
 
 
@@ -52,12 +53,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--slot", type=int, choices=range(1, 9), required=True)
     parser.add_argument("--observer", type=Path, required=True)
+    parser.add_argument("--adapter", type=Path, default=sweep_run.ADAPTER)
+    parser.add_argument("--paired-driver", type=Path, default=sweep_run.PAIRED)
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--deadline", type=int, default=300)
     parser.add_argument("--previous-pairs", type=Path)
     parser.add_argument("--output", type=Path, default=OPTION / "fd-previously-admitted-pairs")
     parser.add_argument("cases", nargs="+", choices=["gzip", "rust"])
     args = parser.parse_args()
+    sweep_run.ADAPTER = args.adapter.resolve(strict=True)
+    sweep_run.PAIRED = args.paired_driver.resolve(strict=True)
     items = checked_manifest(args.manifest)
     source = STUDY / "firedancer/source"
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=source, text=True).strip()
