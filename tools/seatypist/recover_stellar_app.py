@@ -200,6 +200,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--observer", type=Path, required=True)
     parser.add_argument("--paired-driver", type=Path)
+    parser.add_argument("--adapter", type=Path, help="Exact checked adapter for saved producer evidence")
     parser.add_argument("--revision", type=Path, default=OPTION / "census-20261208-r2")
     parser.add_argument("--destination", type=Path, default=OPTION / "stellar-application-r1")
     parser.add_argument("--reservation-mib", type=int, required=True)
@@ -208,6 +209,8 @@ def main():
     parser.add_argument("--producer-only", action="store_true")
     parser.add_argument("--fresh-producer-proof", action="store_true")
     args = parser.parse_args()
+    if args.adapter:
+        sweep_runner.ADAPTER = args.adapter.resolve(strict=True)
     if args.paired_driver:
         sweep_runner.PAIRED = args.paired_driver.resolve(strict=True)
         if sweep_runner.PAIRED.name == "resume_stellar_arms.py":
