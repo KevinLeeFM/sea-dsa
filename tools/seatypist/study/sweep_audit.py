@@ -309,12 +309,14 @@ def main():
     args = parser.parse_args()
     if args.output.exists() or not args.output.resolve().is_relative_to(OPTION):
         parser.error("select a fresh directory under Option 1")
-    runs = list(args.runs)
+    runs = [path.absolute() for path in args.runs]
     if args.runs_file:
         runs.extend(OPTION / line.strip() for line in args.runs_file.read_text().splitlines() if line.strip())
     if not runs or len({p.resolve() for p in runs}) != len(runs):
         parser.error("select unique corpus result directories")
-    summary = audit(args.revision, runs, args.output, args.roster_backfill, args.source_backfill)
+    summary = audit(args.revision.absolute(), runs, args.output.absolute(),
+                    [path.absolute() for path in args.roster_backfill],
+                    [path.absolute() for path in args.source_backfill])
     print(json.dumps(summary, sort_keys=True, indent=2))
     return not summary["registered_input_coverage_complete"]
 
