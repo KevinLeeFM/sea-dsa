@@ -225,6 +225,33 @@ class Census:
                     record = self.input(card, origin(path), {"method": "protocol-native", "recipe": replay,
                                                              "recipe_sha256": case.get("replay_sha256")})
                 self.historical(record, result, origin(path))
+            # Capture is a registration even when an older pair never reached
+            # its final result file. Keep these exact native contexts pending.
+            original_capture = sorted((work / "results").rglob("replay.json"))
+            original_capture.extend(sorted((work / "results").rglob("replay.json.gz")))
+            for recipe in original_capture:
+                if "pinned-proof-clang-tu" in recipe.parts:
+                    continue
+                if recipe.suffix == ".gz":
+                    with gzip.open(recipe, "rb") as stream:
+                        raw = stream.read()
+                else:
+                    raw = recipe.read_bytes()
+                capture = json.loads(raw)
+                checksum = capture.get("input_sha256")
+                uid = capture.get("input_id")
+                if not checksum or not uid or not capture.get("compiler_members") or not capture.get("llvm_link_argv"):
+                    self.references.add(relative(recipe))
+                    self.targets.append({"repo": repo, "category": "native-replay-without-exact-llvm-recipe",
+                                         "status": capture.get("status"), "target": capture.get("target"),
+                                         "source": origin(recipe)})
+                    continue
+                if capture["repo"] != repo:
+                    raise ValueError(f"Native capture identifies different pinned repository: {recipe}")
+                card = {"id": uid, "repo": repo, "revision": capture["revision"], "configuration": capture["profile"],
+                        "target": capture["target"], "kind": "native-compiler-projection", "sha256": checksum}
+                self.input(card, origin(recipe), {"method": "protocol-native", "recipe": relative(recipe),
+                                                  "recipe_sha256": hashlib.sha256(raw).hexdigest()})
 
     def cvc5(self):
         work = STUDY / "mandatory/cvc5"
@@ -381,9 +408,53 @@ class Census:
         return summary
 
 
+def publish_lineage(parent, revision, census):
+    old_manifest = parent / "inputs.jsonl.gz"
+    old = {row["id"]: row for _, row in rows(old_manifest)}
+    new = census.inputs
+    identity = ("id", "repo", "revision", "configuration", "target", "kind", "sha256")
+    changed = sorted(uid for uid, previous in old.items() if uid not in new or
+                     any(previous[field] != new[uid][field] for field in identity))
+    if changed:
+        raise ValueError(f"Revision changed earlier immutable input identities: {changed[:8]}")
+    old_targets = parent / "target-obligations.jsonl.gz"
+    expected = Counter(encode(row) for _, row in rows(old_targets))
+    found = Counter(encode(row) for row in census.targets)
+    if expected - found:
+        raise ValueError("New revision did not preserve all earlier target obligation rows")
+    added = [new[uid] for uid in sorted(new.keys() - old.keys())]
+    more_targets = found - expected
+    target_records = [json.loads(row) for row, occurrences in sorted(more_targets.items())
+                      for _ in range(occurrences)]
+    old_source = read(parent / "summary.json")["metadata_files"]
+    new_source = read(revision / "summary.json")["metadata_files"]
+    source_tags = ("lexical", "census-status", "production-", "source-coverage", "source-gap")
+    source_changes = [name for name, sha256 in old_source.items()
+                      if any(tag in name for tag in source_tags) and new_source.get(name) != sha256]
+    additions_file = revision / "exact-additions.jsonl.gz"
+    targets_file = revision / "target-obligation-additions.jsonl.gz"
+    write(additions_file, added, compressed=True)
+    write(targets_file, target_records, compressed=True)
+    old_hashes = {row["sha256"] for row in old.values()}
+    new_hashes = {row["sha256"] for row in added}
+    write(revision / "lineage.json", {
+        "parent_relative": parent.name,
+        "parent_inputs_sha256": sha(old_manifest),
+        "current_inputs_sha256": sha(revision / "inputs.jsonl.gz"),
+        "parent_registered": len(old), "current_registered": len(new),
+        "exact_additions": len(added), "distinct_hashes_in_additions": len(new_hashes),
+        "novel_hashes": len(new_hashes - old_hashes),
+        "changed_parent_input_identities": len(changed), "changed_source_identity_ledgers": source_changes,
+        "target_obligation_additions": len(target_records),
+        "by_configuration": Counter(row["configuration"] for row in added),
+        "exact_additions_sha256": sha(additions_file), "target_obligation_additions_sha256": sha(targets_file),
+    })
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("revision", type=Path)
+    parser.add_argument("--parent", type=Path, help="Earlier immutable revision to reconcile and extend")
     args = parser.parse_args()
     if not args.revision.resolve().is_relative_to(OPTION):
         parser.error("write census revisions only in the Option 1 directory")
@@ -397,6 +468,8 @@ def main():
     census.sel4()
     census.published_targets()
     summary = census.summarize(args.revision)
+    if args.parent:
+        publish_lineage(args.parent, args.revision, census)
     print(json.dumps(summary["repositories"], sort_keys=True, indent=2))
 
 
