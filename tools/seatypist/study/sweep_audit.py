@@ -8,15 +8,15 @@ import json
 from pathlib import Path
 
 from sweep_census import OPTION, REPOS, RESULTS, STUDY, read, rows, sha, write
-from sweep_source import original_links
+from sweep_source import native_protocol_links, original_links, sel4_observer_links
 from sweep_inputs import checked_manifest
 from sweep_run import name_digest
 
 PIPELINES = {"seadsa", "combined", "default-seadsa"}
-ERRORS = {"adapter_error", "driver_error", "driver-error", "timeout", "invalid", "unselectable"}
+ERRORS = {"adapter_error", "driver_error", "driver-error", "timeout", "invalid", "unselectable", "not_replayed"}
 
 
-def audit_case(path, item):
+def audit_case(path, item, roster_backfills):
     result = read(path)
     uid, expected = item["id"], item["sha256"]
     if (result["case_id"], result["input_sha256"]) != (uid, expected) or (
@@ -66,7 +66,27 @@ def audit_case(path, item):
     name_hash = name_digest(sorted(names))
     if len(identities) != 1 or observed_names not in ({None}, {name_hash}):
         raise ValueError(f"Alias arms differ in the exact fixed query or producer-root population: {path}")
-    definitions, queries, _ = identities.pop()
+    definitions, queries, inventory_sha = identities.pop()
+    roster_receipt = None
+    if observed_names == {None}:
+        for directory in roster_backfills:
+            candidate = directory / f"{path.parent.name}.json"
+            if not candidate.is_file():
+                continue
+            receipt = read(candidate)
+            if receipt["original_result_sha256"] != record["result_sha256"]:
+                continue
+            expected_certificate = {"definitions": definitions, "queries": queries,
+                                    "inventory_sha256": inventory_sha,
+                                    "sorted_definition_names_sha256": name_hash}
+            if (receipt["id"] != uid or receipt["input_sha256"] != expected or
+                receipt["comparison_sha256"] != result["paired_result_sha256"] or
+                receipt["observer_sha256"] != result["tool_sha256"]["observer"] or
+                receipt["reconciled"] != expected_certificate):
+                raise ValueError(f"Old matrix name receipt has different input or replay identity: {candidate}")
+            observed_names = {name_hash}
+            roster_receipt = {"path": candidate.relative_to(STUDY).as_posix(), "sha256": sha(candidate)}
+            break
     if definitions != len(names):
         raise ValueError(f"Alias and producer definition counts differ: {path}")
     errors = sum(admissions[status] for status in ERRORS)
@@ -85,7 +105,7 @@ def audit_case(path, item):
         raise ValueError(f"Compact query transitions are incomplete: {path}")
     return {**record, "roots": definitions, "queries": queries, "admissions": admissions, "bridge_coverage": coverage,
             "checked_facts": len(facts), "producer_errors": errors, "diagnostics": reasons,
-            "exact_evaluator_names": observed_names == {name_hash}, "changes": changes,
+            "exact_evaluator_names": observed_names == {name_hash}, "roster_backfill": roster_receipt, "changes": changes,
             "historical_disagreements": [x for x in result["historical_inventory_comparison"] if False in x.values()]}
 
 
@@ -99,7 +119,8 @@ def source_denominators():
             "s2n-tls": read(RESULTS / "repository-census/s2n-tls/census-status.json")["lexical_definitions_by_origin"]["upstream"],
             "cvc5": read(STUDY / "mandatory/cvc5/evidence/unrestricted/case-audit.json")[
                 "compiler_backed_production_definition_fraction"]["tracked_lexical_production_definition_candidates"],
-            "sel4": None}
+            "sel4": sum(1 for _, row in rows(RESULTS / "repository-census/sel4/production-definitions.jsonl.gz")
+                        if row["id"].startswith("sel4:tracked:"))}
 
 
 def prepare_source_links(verified, manifest):
@@ -111,7 +132,17 @@ def prepare_source_links(verified, manifest):
         if scope and checksum == manifest[uid]["sha256"] and name in scope["root_names"]:
             yield {"repo": repo, "id": uid, "input_sha256": checksum, "root": name, "source_id": lexical_id,
                    "source_evidence": source.relative_to(STUDY).as_posix()}
+    for card, root, lexical, path in sel4_observer_links(manifest[uid] for uid in verified if manifest[uid]["repo"] == "sel4"):
+        if root in verified[card["id"]]["root_names"]:
+            yield {"repo": "sel4", "id": card["id"], "input_sha256": card["sha256"], "root": root,
+                   "source_id": lexical, "source_evidence": path.relative_to(STUDY).as_posix()}
     for uid, info in verified.items():
+        card = manifest[uid]
+        if card["repo"] in ("coreMQTT", "s2n-tls"):
+            for root, lexical, path in native_protocol_links(card):
+                if root in info["root_names"]:
+                    yield {"repo": card["repo"], "id": uid, "input_sha256": card["sha256"], "root": root,
+                           "source_id": lexical, "source_evidence": path.relative_to(STUDY).as_posix()}
         case = STUDY / info["result"]
         outcome = read(case)
         mapping = case.with_name("source-map.json")
@@ -130,14 +161,14 @@ def prepare_source_links(verified, manifest):
                    "source_id": relation["source_id"], "source_evidence": mapping.relative_to(STUDY).as_posix()}
 
 
-def audit(revision, runs, output):
+def audit(revision, runs, output, roster_backfills):
     manifest = checked_manifest(revision)
     attempts = defaultdict(list)
     verified = {}
     for run in runs:
         for path in sorted(run.glob("*/result.json")):
             uid = read(path)["case_id"]
-            receipt = audit_case(path, manifest[uid])
+            receipt = audit_case(path, manifest[uid], roster_backfills)
             attempts[uid].append(receipt)
             if receipt.get("exact_evaluator_names"):
                 verified[uid] = {**receipt, "root_names": {row["root"] for _, row in rows(path.with_name("root-outcomes.jsonl.gz"))}}
@@ -184,10 +215,11 @@ def main():
     parser.add_argument("revision", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("runs", type=Path, nargs="+")
+    parser.add_argument("--roster-backfill", type=Path, action="append", default=[])
     args = parser.parse_args()
     if args.output.exists() or not args.output.resolve().is_relative_to(OPTION):
         parser.error("select a fresh directory under Option 1")
-    summary = audit(args.revision, args.runs, args.output)
+    summary = audit(args.revision, args.runs, args.output, args.roster_backfill)
     print(json.dumps(summary, sort_keys=True, indent=2))
     return not summary["registered_input_coverage_complete"]
 

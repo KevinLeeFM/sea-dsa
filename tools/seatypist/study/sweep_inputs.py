@@ -3,6 +3,7 @@
 import argparse
 from collections import defaultdict
 from contextlib import contextmanager
+from functools import lru_cache
 import hashlib
 import json
 import os
@@ -65,6 +66,7 @@ def locate_ready(manifest):
             yield {"id": uid, "sha256": checksum, "bytes": after.st_size, "relative_path": origin(path)["path"]}
 
 
+@lru_cache(maxsize=2)
 def compile_catalog(repo):
     path = RESULTS / "repository-census" / repo / "proof-compiler-stages.jsonl.gz"
     result = {}

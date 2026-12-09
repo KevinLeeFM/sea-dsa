@@ -162,10 +162,15 @@ def exact_input(item, direct, work):
         yield staged, {"method": "stable-original-bytes", "path": str(direct),
                        "input_sha256": item["sha256"], "bytes": staged.stat().st_size}
         return
-    if not item.get("historical_proof_context"):
-        raise FileNotFoundError("No exact raw artifact or automated source replay has been selected")
-    with proof_module(item, work, compile_catalog(item["repo"])) as replay:
-        yield replay
+    if item.get("historical_proof_context"):
+        with proof_module(item, work, compile_catalog(item["repo"])) as replay:
+            yield replay
+        return
+    if any(route["method"] == "protocol-native" for route in item.get("replay", ())):
+        from sweep_protocol import verify_native_projection
+        yield verify_native_projection(item, work)
+        return
+    raise FileNotFoundError("No exact raw artifact or automated source replay has been selected")
 
 
 def process_roots(item, module, anchors, roots, layout, triple, work, stage, deadline):
@@ -179,7 +184,8 @@ def process_roots(item, module, anchors, roots, layout, triple, work, stage, dea
     with attempt_log.open("wb") as stream, gzip.GzipFile(filename="", mode="wb", fileobj=stream, mtime=0) as packed:
         for number, name in enumerate(roots):
             tool_io.unlink(missing_ok=True)
-            argv = [sys.executable, "-B", ADAPTER, module, name, tool_io, "--producer", LEGACY_PRODUCER,
+            argv = [sys.executable, "-B", work / "checked_value_flow.py", module, name, tool_io,
+                    "--producer", LEGACY_PRODUCER,
                     "--core", CORE, "--formalization-root", FORMALIZATION, "--llvm-dis", LLVM / "llvm-dis",
                     "--deadline", str(deadline)]
             try:
@@ -238,6 +244,13 @@ def match_historical(item, roots, root_sha, paired=None):
     return comparisons
 
 
+def snapshot_script(original, local, expected):
+    local.write_bytes(original.read_bytes())
+    if sha(local) != expected:
+        raise ValueError(f"The selected tool changed while its case snapshot was staged: {original}")
+    return local
+
+
 def conduct(item, direct, observer, deadline, reservation_mib, pair, destination, allocation, *, root_replay=None):
     fresh_tools = {"producer": sha(LEGACY_PRODUCER), "core": sha(CORE), "adapter": sha(ADAPTER),
                    "llvm_dis": sha(LLVM / "llvm-dis")}
@@ -263,6 +276,9 @@ def conduct(item, direct, observer, deadline, reservation_mib, pair, destination
                   "paired_requested": pair, "storage_reservation_bytes": reservation_mib * 1024**2}
         try:
             record["aggregate_study_bytes_at_start"], record["peer_reservations_bytes_at_start"] = allocation
+            adapter_path = snapshot_script(ADAPTER, work / "checked_value_flow.py", fresh_tools["adapter"])
+            if pair:
+                paired_path = snapshot_script(PAIRED, work / "paired.py", fresh_tools["paired"])
             with exact_input(item, direct, work) as (source, proof):
                 record["source_replay"] = proof
                 if sha(source) != item["sha256"]:
@@ -290,7 +306,7 @@ def conduct(item, direct, observer, deadline, reservation_mib, pair, destination
                 pair_result = None
                 if pair:
                     output = stage / "comparison.json"
-                    code, _, diagnostic = run([sys.executable, "-B", PAIRED, "--observer", observer,
+                    code, _, diagnostic = run([sys.executable, "-B", paired_path, "--observer", observer,
                                                 "--input", source, "--facts", facts_path, "--output", output,
                                                 "--scratch", work], work, 60 * 60)
                     if code or not output.is_file():
@@ -305,7 +321,7 @@ def conduct(item, direct, observer, deadline, reservation_mib, pair, destination
                     if any(result["sorted_definition_names_sha256"] != record["producer_sorted_names_sha256"]
                            for result in pair_result["pipelines"].values()):
                         raise ValueError("Paired evaluator definition NAME set differs from producer LLVM roots")
-                    if sha(PAIRED) != fresh_tools["paired"]:
+                    if sha(paired_path) != fresh_tools["paired"]:
                         raise ValueError("Paired driver source changed while evaluating")
                     record["paired_result_sha256"] = sha(output)
                     record["pipelines"] = pair_result["pipelines"]
@@ -319,7 +335,7 @@ def conduct(item, direct, observer, deadline, reservation_mib, pair, destination
                             write(stage / "source-map.json", source_binding)
                             record["source_map_sha256"] = sha(stage / "source-map.json")
                 record["historical_inventory_comparison"] = match_historical(item, names, roster_sha, pair_result)
-                if sha(source) != item["sha256"] or sha(ADAPTER) != fresh_tools["adapter"]:
+                if sha(source) != item["sha256"] or sha(adapter_path) != fresh_tools["adapter"]:
                     raise ValueError("Original input or adapter changed while replaying")
                 failures = sum(terminal[label] for label in ("adapter_error", "driver_error", "driver-error", "timeout", "invalid", "unselectable", "not_replayed"))
                 record["incomplete_producer_roots"] = failures
