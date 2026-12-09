@@ -1,16 +1,24 @@
-"""Check the producer's ordinary i32 module-flag rejection on each prepared root."""
+"""Check retained constructor and i32 module-flag rejections on each prepared root."""
 from collections import Counter
 import gzip
+import hashlib
 from pathlib import Path
 
 import frontend_replay
 from frontend_replay import BoundedFlagReader
 from root_reader import identity
+from fast_unsupported import CTOR_REASON
 from sweep_census import STUDY, encode, rows, sha, write
 from sweep_run import FLOW_SCHEMA, process_roots
 
 
 def valid(record, name, reason):
+    if reason == CTOR_REASON:
+        return (record is not None and record.get("status") == "confirmed-constructor-rejection"
+                and record.get("function") == name and record.get("reason") == reason
+                and "@llvm.global_ctors" in record.get("retained_ctor", "")
+                and type(record.get("retained_function_count")) is int
+                and record["retained_function_count"] >= 1)
     if not record or record.get("status") != "confirmed-flag-rejection":
         return False
     flag = record["retained_flag"]
@@ -38,7 +46,7 @@ def checked_roots(item, module, anchors, roots, layout, triple, work, stage, dea
     admission = full[first]["admission"]
     reason = admission.get("reason", "")
     evidence = {"control_root": first, "full_control": admission}
-    if admission["status"] == "unsupported" and reason.startswith("unsupported module flag: "):
+    if admission["status"] == "unsupported" and (reason == CTOR_REASON or reason.startswith("unsupported module flag: ")):
         reader = None
         try:
             binary, binary_sha = identity()
@@ -50,7 +58,9 @@ def checked_roots(item, module, anchors, roots, layout, triple, work, stage, dea
                 for name in roots[1:]:
                     result = reader.check(name, min(30, deadline))
                     if valid(result, name, reason):
-                        witnesses[name] = result
+                        detail = ({"retained_constructor_sha256": hashlib.sha256(result["retained_ctor"].encode()).hexdigest()}
+                                  if reason == CTOR_REASON else {"retained_flag": result["retained_flag"]})
+                        witnesses[name] = {**detail, "retained_function_count": result["retained_function_count"]}
         except (OSError, KeyError, ValueError, TypeError, RuntimeError, EOFError) as error:
             evidence["fallback_diagnostic"] = str(error)[:500]
         finally:
@@ -69,9 +79,8 @@ def checked_roots(item, module, anchors, roots, layout, triple, work, stage, dea
                 record = dict(schema=FLOW_SCHEMA, input_sha256=item["sha256"], root=name,
                               admission=dict(status="unsupported", reason=reason, exit_code=0, precision=None),
                               coverage=dict(status="uncovered", reason=reason), exclusions=[],
-                              frontend_rejection=dict(control_root=first, retained_flag=witness["retained_flag"],
-                                frontend_executable_sha256=evidence["reader_sha256"],
-                                retained_function_count=witness["retained_function_count"]))
+                              frontend_rejection=dict(control_root=first, **witness,
+                                frontend_executable_sha256=evidence["reader_sha256"]))
             record["ordered_root_index"] = i
             admissions[record["admission"]["status"]] += 1
             coverage[record["coverage"]["status"]] += 1
@@ -79,6 +88,7 @@ def checked_roots(item, module, anchors, roots, layout, triple, work, stage, dea
                 envelopes.append(record.copy())
                 facts.extend(record["exclusions"])
             output.write((encode(record) + "\n").encode())
-    evidence.update(full_producer_roots=len(full), certified_per_root_i32_rejections=len(witnesses))
+    evidence.update(full_producer_roots=len(full), certified_per_root_i32_rejections=len(witnesses) if reason != CTOR_REASON else 0,
+                    certified_per_root_constructor_rejections=len(witnesses) if reason == CTOR_REASON else 0)
     write(stage / "frontend-controls.json", evidence)
     return admissions, coverage, facts, envelopes
