@@ -169,6 +169,49 @@ def materialize_vendor(item, work):
     return preopts[0], evidence
 
 
+def ready_generated_rule(item):
+    profile = item["configuration"]
+    if profile not in {"linux-prod-native-ir", "linux-no-spdlog", "linux-thread-jitter",
+                       "linux-aarch64-emulated"}:
+        return None
+    target = Path(item["target"])
+    if target.parts[:2] not in {("lib", "gperftools"), ("lib", "xdrpp")}:
+        return None
+    if item["kind"] not in {"static-library", "executable"}:
+        return None
+    root = STELLAR / "builds" / profile
+    if not (root / ".option1-restored-profile").is_file():
+        return None
+    directory = target.parent
+    goal = target.name
+    if item["kind"] == "static-library" and directory.name == ".libs":
+        directory = directory.parent
+        goal = target.with_suffix(".la").name
+    if not (root / directory / "Makefile").is_file():
+        return None
+    return root / directory, goal
+
+
+def materialize_generated_target(item, work):
+    directory, goal = ready_generated_rule(item)
+    original = STELLAR.resolve()
+    env = {**os.environ, "STELLAR_EMISSION": "ordinary", "STELLAR_JOBS": "1",
+           "CARGO_BUILD_JOBS": "1", "STELLAR_USE_PG": str(int(item["configuration"] != "linux-prod-native-ir"))}
+    profile = item["configuration"]
+    relative = directory.relative_to(STELLAR / "builds" / profile)
+    if profile == "linux-aarch64-emulated":
+        command = [original / "commands/arm-cross.sh", "emulated-build", "-C", relative, goal]
+    else:
+        command = [original / "build.sh", "make", profile, "-C", relative, goal]
+    diagnostics = run(command, original, env)
+    module, evidence = materialize(item, work)
+    evidence.update(method="upstream-generated-native-make-target",
+                    make_argv=list(map(str, command)),
+                    makefile_sha256=sha(directory / "Makefile"),
+                    make_command_log_sha256=hashlib.sha256(diagnostics.encode()).hexdigest())
+    return module, evidence
+
+
 def verify_module(module, item, work, evidence):
     run([LLVM / "opt", "-passes=verify", "-disable-output", module], work)
     symbols = run([LLVM / "llvm-nm", "--defined-only", "--format=just-symbols", module], work)
@@ -245,7 +288,9 @@ def main():
     parser.add_argument("--list-native-ready", action="store_true")
     parser.add_argument("--profile", action="append")
     parser.add_argument("--prepare-only", action="store_true")
-    parser.add_argument("--vendor-checks", action="store_true")
+    route = parser.add_mutually_exclusive_group()
+    route.add_argument("--vendor-checks", action="store_true")
+    route.add_argument("--generated-checks", action="store_true")
     parser.add_argument("--scope-preflight", action="store_true",
                         help="Measure all alias queries and invoke Lean on bridge-eligible roots only")
     args = parser.parse_args()
@@ -259,7 +304,8 @@ def main():
         parser.error("result destination must be in the Option 1 study")
     items = checked_manifest(args.revision)
     existing = {row["id"] for row in read(args.ready)}
-    ready = ready_vendor_rule if args.vendor_checks else intact_native
+    ready = (ready_vendor_rule if args.vendor_checks else
+             ready_generated_rule if args.generated_checks else intact_native)
     cohort = [row for uid, row in items.items()
               if row["repo"] == "stellar-core" and uid not in existing
               and (not args.profile or row["configuration"] in args.profile)
@@ -273,7 +319,7 @@ def main():
     revision = run(["git", "-C", STELLAR / "sources", "rev-parse", "HEAD"], OPTION).strip()
     args.destination.mkdir(exist_ok=True)
     failures = False
-    cohort.sort(key=lambda row: (0 if args.vendor_checks else intact_native(row)[0].stat().st_size, row["id"]))
+    cohort.sort(key=lambda row: (0 if args.vendor_checks or args.generated_checks else intact_native(row)[0].stat().st_size, row["id"]))
     for item in cohort[:args.limit]:
         uid = item["id"]
         receipt_name = hashlib.sha256(uid.encode()).hexdigest() + ".json"
@@ -287,6 +333,8 @@ def main():
                     if args.vendor_checks:
                         module, proof = materialize_vendor(item, Path(tmp))
                         module, proof = verify_module(module, item, Path(tmp), proof)
+                    elif args.generated_checks:
+                        module, proof = materialize_generated_target(item, Path(tmp))
                     else:
                         module, proof = materialize(item, Path(tmp))
                     record["source_replay"] = proof
