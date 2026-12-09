@@ -22,6 +22,9 @@ namespace {
 cl::opt<bool> UseFlow("use-value-flow", cl::desc("Enable the LLVM-only supplier overlay"));
 cl::opt<std::string> Facts("value-flow-facts", cl::desc("Checked supplier exclusions"));
 cl::opt<std::string> Evidence("value-flow-report", cl::desc("Write supplier-use evidence"));
+cl::opt<bool> ShareModuleAA(
+    "query-shared-module-aa",
+    cl::desc("Reuse one lazy SeaDSA module result across the fixed query roster"));
 
 enum class Mode { SeaDSA, Basic, Combined, DefaultSeaDSA };
 cl::opt<std::string> Input(cl::Positional, cl::Required, cl::desc("LLVM IR"));
@@ -31,6 +34,44 @@ cl::opt<Mode> Pipeline("query-aa", cl::Required,
              clEnumValN(Mode::Combined, "combined", "SeaDSA then BasicAA"),
              clEnumValN(Mode::DefaultSeaDSA, "default-seadsa",
                         "LLVM default AA with SeaDSA appended")));
+
+class SharedSeaDsaResult : public AAResultBase {
+  seadsa::SeaDsaAAResult &Analysis;
+
+public:
+  explicit SharedSeaDsaResult(seadsa::SeaDsaAAResult &Analysis)
+      : Analysis(Analysis) {}
+
+  AliasResult alias(const MemoryLocation &Left, const MemoryLocation &Right,
+                    AAQueryInfo &Query, const Instruction *Context) {
+    return Analysis.alias(Left, Right, Query, Context);
+  }
+};
+
+// The observer never mutates LLVM after preparing the module. Only its SeaDSA
+// graph is shared. The function AA pipeline and query context remain local.
+class SharedSeaDsaAA : public AnalysisInfoMixin<SharedSeaDsaAA> {
+  friend AnalysisInfoMixin<SharedSeaDsaAA>;
+  static AnalysisKey Key;
+  std::unique_ptr<seadsa::SeaDsaAAResult> &Analysis;
+  std::shared_ptr<const seadsa::OrdinaryValueFlow> Flow;
+
+public:
+  using Result = SharedSeaDsaResult;
+
+  SharedSeaDsaAA(std::unique_ptr<seadsa::SeaDsaAAResult> &Analysis,
+                 std::shared_ptr<const seadsa::OrdinaryValueFlow> Flow)
+      : Analysis(Analysis), Flow(std::move(Flow)) {}
+
+  Result run(Function &Function, FunctionAnalysisManager &Manager) {
+    if (!Analysis)
+      Analysis = std::make_unique<seadsa::SeaDsaAAResult>(
+          seadsa::SeaDsaAA(Flow).run(Function, Manager));
+    return SharedSeaDsaResult(*Analysis);
+  }
+};
+
+AnalysisKey SharedSeaDsaAA::Key;
 
 char encode(AliasResult answer) {
   switch (answer) {
@@ -116,6 +157,7 @@ int main(int argc, char **argv) {
   preparation.run(*module);
   if (flow) flow->validateUnchanged();
 
+  std::unique_ptr<seadsa::SeaDsaAAResult> sharedAnalysis;
   PassBuilder builder;
   LoopAnalysisManager loops;
   FunctionAnalysisManager functions;
@@ -125,13 +167,18 @@ int main(int argc, char **argv) {
     AAManager manager;
     if (Pipeline == Mode::DefaultSeaDSA)
       manager = builder.buildDefaultAAPipeline();
-    if (Pipeline != Mode::Basic)
-      manager.registerFunctionAnalysis<seadsa::SeaDsaAA>();
+    if (Pipeline != Mode::Basic) {
+      if (ShareModuleAA)
+        manager.registerFunctionAnalysis<SharedSeaDsaAA>();
+      else
+        manager.registerFunctionAnalysis<seadsa::SeaDsaAA>();
+    }
     if (Pipeline == Mode::Basic || Pipeline == Mode::Combined)
       manager.registerFunctionAnalysis<BasicAA>();
     return manager;
   });
   functions.registerPass([&] { return seadsa::SeaDsaAA(flow); });
+  functions.registerPass([&] { return SharedSeaDsaAA(sharedAnalysis, flow); });
   modules.registerPass([] { return seadsa::AllocWrapInfoAnalysis(); });
   modules.registerPass([] { return seadsa::DsaLibFuncInfoAnalysis(); });
   builder.registerModuleAnalyses(modules);
