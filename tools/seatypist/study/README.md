@@ -22,3 +22,16 @@ Use a slot assigned by the study coordinator and reserve the expected peak scrat
 The query comparison requires the same full typed location inventory across stock, LLVM-only and checked-guided runs. The audit compares independently enumerated evaluator function names with the original ordered producer roster and reports historical attribution and remaining coverage separately. Historical producer rejections are only historical evidence. Fresh root outcomes distinguish checked admission, supported scope and execution gaps. The audit exits unsuccessfully while any registered input lacks its full paired result. The accompanying target ledger records additional build obligations without LLVM bytes.
 
 `backfill_query_roots.py` can independently verify early saved query matrices that predate retained evaluator name hashes. It checks the input, original observer, query location roster and both name sets. Pass its output directory to `sweep_audit.py --roster-backfill` to incorporate those receipts. The original results remain immutable.
+
+Use `verify_i1_replay.py` on an exact native multi-root case before enabling
+`sweep_run.py --calibrated-i1`. The provider gets a fresh complete producer
+rejection on the initial root, checks that the calibrated preparation reader
+returns the same rejection, then verifies the retained i1 module flag on every
+remaining root independently. A missing reader, failed control or inconclusive
+root uses the original checked adapter. The saved provider controls and root
+receipts identify exactly which route handled each root.
+
+`backfill_sources.py` maps debug locations from exact retained Firedancer
+modules onto the study's pinned lexical production definitions after checking
+the complete LLVM function names and paired input digest. Pass the source
+receipt directory to `sweep_audit.py --source-backfill`.

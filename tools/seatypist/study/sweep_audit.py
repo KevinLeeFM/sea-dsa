@@ -16,6 +16,37 @@ PIPELINES = {"seadsa", "combined", "default-seadsa"}
 ERRORS = {"adapter_error", "driver_error", "driver-error", "timeout", "invalid", "unselectable", "not_replayed"}
 
 
+def supplier_changes(arms):
+    columns = {}
+    for label in sorted(PIPELINES):
+        withheld = arms.get(label + "/llvm-only")
+        guided = arms.get(label + "/guided")
+        if not withheld or not guided:
+            columns[label] = {"complete_supplier_receipts": False}
+            continue
+
+        def load_sites(report):
+            found = {}
+            for load in report["loads"]:
+                key = tuple(load[field] for field in ("function", "block_index", "instruction_index"))
+                if key in found:
+                    raise ValueError("Duplicate ordinary supplier report site")
+                found[key] = load
+            return found
+
+        one = load_sites(withheld)
+        two = load_sites(guided)
+        columns[label] = {
+            "complete_supplier_receipts": True,
+            "llvm_only_overlay_valid": withheld["valid"],
+            "guided_overlay_valid": guided["valid"],
+            "llvm_only_reported_loads": len(one),
+            "guided_reported_loads": len(two),
+            "loads_with_different_supplier_observations": sum(one.get(k) != two.get(k) for k in one.keys() | two.keys()),
+        }
+    return columns
+
+
 def audit_case(path, item, roster_backfills):
     result = read(path)
     uid, expected = item["id"], item["sha256"]
@@ -31,6 +62,7 @@ def audit_case(path, item, roster_backfills):
         if sha(p) != result[key]:
             raise ValueError(f"Case evidence digest differs: {p}")
     names, facts = [], []
+    certified_frontend_rejections = 0
     admissions, coverage, reasons = Counter(), Counter(), Counter()
     for index, root in rows(ledger):
         if root["input_sha256"] != expected or root["ordered_root_index"] != index - 1:
@@ -42,6 +74,7 @@ def audit_case(path, item, roster_backfills):
         if admission.get("reason"):
             reasons[admission["reason"].partition(" at function ")[0].splitlines()[0]] += 1
         names.append(root["root"])
+        certified_frontend_rejections += "frontend_rejection" in root
         if root["exclusions"] and (scope != "covered" or admission["status"] != "admitted" or
                                    admission["precision"] != "certifiedExactUpperBound"):
             raise ValueError(f"Uncovered root supplies exclusions: {ledger}:{index}")
@@ -51,6 +84,15 @@ def audit_case(path, item, roster_backfills):
     if (len(set(names)) != len(names) or len(names) != result["root_count"]
         or admissions != result["admission"] or coverage != result["bridge_coverage"]):
         raise ValueError(f"Ordered producer results do not reconcile: {path}")
+    if "frontend_controls_sha256" in result:
+        recorded = path.with_name("frontend-controls.json")
+        if sha(recorded) != result["frontend_controls_sha256"]:
+            raise ValueError(f"Frontend control receipt differs: {path}")
+        control = read(recorded)
+        if ("certified_per_root_i1_rejections" in control and
+            (control["certified_per_root_i1_rejections"] != certified_frontend_rejections or
+             control["full_producer_roots"] + certified_frontend_rejections != len(names))):
+            raise ValueError(f"Certified frontend/probe counts disagree with the full root ledger: {path}")
     payload = read(sidecar)
     submitted = ([fact for envelope in payload["root_envelopes"] for fact in envelope["exclusions"]]
                  if "root_envelopes" in payload else payload["exclusions"])
@@ -106,6 +148,7 @@ def audit_case(path, item, roster_backfills):
     return {**record, "roots": definitions, "queries": queries, "admissions": admissions, "bridge_coverage": coverage,
             "checked_facts": len(facts), "producer_errors": errors, "diagnostics": reasons,
             "exact_evaluator_names": observed_names == {name_hash}, "roster_backfill": roster_receipt, "changes": changes,
+            "supplier_relation_receipts": supplier_changes(comparison["supplier_evidence"]),
             "historical_disagreements": [x for x in result["historical_inventory_comparison"] if False in x.values()]}
 
 
@@ -123,7 +166,7 @@ def source_denominators():
                         if row["id"].startswith("sel4:tracked:"))}
 
 
-def prepare_source_links(verified, manifest):
+def prepare_source_links(verified, manifest, source_backfills):
     measured = defaultdict(set)
     for uid, info in verified.items():
         measured[manifest[uid]["repo"]].add(hashlib.sha256(uid.encode()).hexdigest())
@@ -146,12 +189,22 @@ def prepare_source_links(verified, manifest):
         case = STUDY / info["result"]
         outcome = read(case)
         mapping = case.with_name("source-map.json")
-        if not mapping.is_file():
-            continue
-        card = manifest[uid]
-        if outcome["source_map_sha256"] != sha(mapping):
-            raise ValueError(f"Source mapping SHA differs: {mapping}")
-        payload = read(mapping)
+        if mapping.is_file():
+            if outcome["source_map_sha256"] != sha(mapping):
+                raise ValueError(f"Source mapping SHA differs: {mapping}")
+            payload = read(mapping)
+        else:
+            for directory in source_backfills:
+                alternate = directory / f"{case.parent.name}.json"
+                if not alternate.is_file():
+                    continue
+                payload = read(alternate)
+                if (payload["status"] == "mapped" and payload["original_result_sha256"] == info["result_sha256"]
+                    and payload["original_comparison_sha256"] == outcome["paired_result_sha256"]):
+                    mapping = alternate
+                    break
+            else:
+                continue
         if (payload["id"], payload["input_sha256"]) != (uid, card["sha256"]):
             raise ValueError(f"Source mapping lacks exact replay identity: {mapping}")
         for relation in payload["relations"]:
@@ -161,7 +214,7 @@ def prepare_source_links(verified, manifest):
                    "source_id": relation["source_id"], "source_evidence": mapping.relative_to(STUDY).as_posix()}
 
 
-def audit(revision, runs, output, roster_backfills):
+def audit(revision, runs, output, roster_backfills, source_backfills):
     manifest = checked_manifest(revision)
     attempts = defaultdict(list)
     verified = {}
@@ -192,7 +245,7 @@ def audit(revision, runs, output, roster_backfills):
         ledger.append({"id": uid, "repo": item["repo"], "sha256": item["sha256"], "status": state, "attempts": records})
     output.mkdir()
     write(output / "input-coverage.jsonl.gz", ledger, compressed=True)
-    source_links = list(prepare_source_links(verified, manifest))
+    source_links = list(prepare_source_links(verified, manifest, source_backfills))
     write(output / "source-coverage.jsonl.gz", source_links, compressed=True)
     matched = defaultdict(set)
     for relation in source_links:
@@ -202,7 +255,7 @@ def audit(revision, runs, output, roster_backfills):
         repo[name]["exact_joined_production_definitions_lower_bound"] = len(matched[name])
     summary = {"created_utc": datetime.now(timezone.utc).isoformat(), "repositories": repo,
                "registered_input_coverage_complete": all(r.get("status") == "paired" for r in ledger),
-               "scope": "Input and actual alias coverage. Open build obligations and raw source denominator remain separate.",
+               "scope": "Exact alias matrix, checked root and separately reported supplier-relation coverage. The supplier reports are scoped to observed ordinary loads. Whole-module SeaDSA graph edges are not represented by this supplier ledger.",
                "target_obligations": str(revision / "target-obligations.jsonl.gz"),
                "input_coverage_sha256": sha(output / "input-coverage.jsonl.gz"),
                "source_coverage_sha256": sha(output / "source-coverage.jsonl.gz")}
@@ -216,10 +269,11 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("runs", type=Path, nargs="+")
     parser.add_argument("--roster-backfill", type=Path, action="append", default=[])
+    parser.add_argument("--source-backfill", type=Path, action="append", default=[])
     args = parser.parse_args()
     if args.output.exists() or not args.output.resolve().is_relative_to(OPTION):
         parser.error("select a fresh directory under Option 1")
-    summary = audit(args.revision, args.runs, args.output, args.roster_backfill)
+    summary = audit(args.revision, args.runs, args.output, args.roster_backfill, args.source_backfill)
     print(json.dumps(summary, sort_keys=True, indent=2))
     return not summary["registered_input_coverage_complete"]
 

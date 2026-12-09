@@ -290,6 +290,9 @@ def conduct(item, direct, observer, deadline, reservation_mib, pair, destination
                               producer_sorted_names_sha256=name_digest(sorted(names)))
                 replay = root_replay or process_roots
                 root_result = replay(item, source, fresh_tools, names, layout, triple, work, stage, deadline)
+                frontend_control = stage / "frontend-controls.json"
+                if frontend_control.is_file():
+                    record["frontend_controls_sha256"] = sha(frontend_control)
                 terminal, coverage, facts, *root_envelopes = root_result
                 envelopes = root_envelopes[0] if root_envelopes else []
                 if [fact for envelope in envelopes for fact in envelope["exclusions"]] != facts:
@@ -365,6 +368,7 @@ def main():
     parser.add_argument("--slot", type=int, choices=range(1, 9), default=1)
     parser.add_argument("--reservation-mib", type=int, required=True)
     parser.add_argument("--producer-only", action="store_true")
+    parser.add_argument("--calibrated-i1", action="store_true", help="Use the qualified exact i1 flag replay provider")
     args = parser.parse_intermixed_args()
     if not args.destination.resolve().is_relative_to(OPTION) or min(args.deadline, args.reservation_mib) < 1:
         parser.error("select a positive deadline and a result destination inside Option 1")
@@ -384,11 +388,15 @@ def main():
             paths.setdefault(candidate["id"], STUDY / candidate["relative_path"])
     args.destination.mkdir(exist_ok=True, parents=True)
     failures = False
+    replay = None
+    if args.calibrated_i1:
+        from frontend_replay import checked_roots
+        replay = checked_roots
     for uid in uids:
         try:
             with case_allocation(args.destination, uid, args.slot, args.reservation_mib * 1024**2) as allocation:
                 result = conduct(items[uid], paths.get(uid), args.observer.resolve(), args.deadline,
-                                 args.reservation_mib, not args.producer_only, args.destination, allocation)
+                                 args.reservation_mib, not args.producer_only, args.destination, allocation, root_replay=replay)
         except SweepHold as error:
             print(json.dumps({"case_id": uid, "status": "held", "reason": str(error)}), flush=True)
             return 73
