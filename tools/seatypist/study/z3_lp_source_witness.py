@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bind the four explicit static-matrix instantiations in the original LP link to source."""
+"""Bind explicit static-matrix instantiations in the original LP link to source."""
 import argparse
 import gzip
 import hashlib
@@ -15,11 +15,32 @@ import sys
 TU = "src/math/lp/static_matrix.cpp"
 HEADER = "src/math/lp/static_matrix_def.h"
 CASE = "z3:linux-release:lp_tst"
-METHODS = ("pivot_row_to_row_given_cell", "pivot_row_to_row_given_cell_with_sign")
-TYPES = ("rational", "lp::numeric_pair<rational>")
-SIGNATURE = (
-    "unsigned int, lp::row_cell<lp::empty_struct>&, unsigned int"
-)
+RATIONAL = "rational"
+PAIR = "lp::numeric_pair<rational>"
+PIVOT_PARAMS = "unsigned int, lp::row_cell<lp::empty_struct>&, unsigned int"
+PIVOTS = {"pivot_row_to_row_given_cell", "pivot_row_to_row_given_cell_with_sign"}
+# Match exact overloads in the object. A source method may supply two explicit specializations.
+METHODS = {
+    "pivot_row_to_row_given_cell": (PIVOT_PARAMS, "", (RATIONAL, PAIR)),
+    "pivot_row_to_row_given_cell_with_sign": (PIVOT_PARAMS + ", int", "", (RATIONAL, PAIR)),
+    "get_domain": ("", "", (RATIONAL, PAIR)),
+    "is_correct": ("", " const", (RATIONAL,)),
+    "get_balance": ("", " const", (RATIONAL,)),
+    "get_elem": ("unsigned int, unsigned int", " const", (RATIONAL, PAIR)),
+    "get_max_abs_in_column": ("unsigned int", " const", (RATIONAL,)),
+    "get_max_abs_in_row": ("unsigned int", " const", (RATIONAL,)),
+    "get_min_abs_in_column": ("unsigned int", " const", (RATIONAL,)),
+    "get_min_abs_in_row": ("unsigned int", " const", (RATIONAL,)),
+    "init_row_columns": ("unsigned int, unsigned int", "", (RATIONAL,)),
+    "clear": ("", "", (RATIONAL,)),
+    "set": ("unsigned int, unsigned int, rational const&", "", (RATIONAL, PAIR)),
+    "init_empty_matrix": ("unsigned int, unsigned int", "", (PAIR,)),
+    "add_rows": ("rational const&, unsigned int, unsigned int", "", (RATIONAL, PAIR)),
+    "remove_element": (
+        "std::vector<lp::row_cell<rational>, std_allocator<lp::row_cell<rational>>>&, lp::row_cell<rational>&",
+        "", (PAIR,),
+    ),
+}
 
 
 def sha(path):
@@ -56,7 +77,7 @@ def candidates_in(members, llvm_nm):
             if len(parts) != 3:
                 raise ValueError(f"Cannot parse member symbol: {line.rstrip()}")
             _, qualifier, symbol = parts
-            if symbol.startswith("_ZN2lp13static_matrixI") and any(
+            if symbol.startswith(("_ZN2lp13static_matrixI", "_ZNK2lp13static_matrixI")) and any(
                 f"{len(method)}{method}E" in symbol for method in METHODS
             ):
                 providers[symbol].append((Path(member).resolve(), qualifier))
@@ -127,22 +148,27 @@ def source_witness(study, result_path, module, output):
     abi_names = dict(zip(demangled, candidate_names, strict=True))
     checked(len(abi_names) == len(candidate_names), "Expected distinct demangled names")
     relations = []
-    for method in METHODS:
+    gaps = []
+    for method, (parameter, suffix, specializations) in METHODS.items():
         definition, = [node for node in captures["definition"] if
                        parser["definition_name"](node).endswith(f"::{method}")]
         line, column = (coordinate + 1 for coordinate in definition.start_point)
         source_id = f"z3:{REVISION}:{HEADER}:{line}:{column}:function"
-        for argument_type, spell in zip(TYPES, ("mpq", "numeric_pair<mpq>"), strict=True):
-            token = f"templatevoidstatic_matrix<mpq,{spell}>::{method}("
+        for argument_type in specializations:
+            spell = "mpq" if argument_type == RATIONAL else "numeric_pair<mpq>"
+            token = f"static_matrix<mpq,{spell}>::{method}("
             instantiations = [idx for idx, sentence in enumerate(implementation.decode().splitlines(), 1)
-                              if token in re.sub(r"\s+", "", sentence)]
+                              if sentence.lstrip().startswith("template ")
+                              and token in re.sub(r"\s+", "", sentence)]
             instantiation_line, = instantiations
-            parameter = SIGNATURE + (", int" if method.endswith("_with_sign") else "")
-            name = f"lp::static_matrix<rational, {argument_type}>::{method}({parameter})"
-            root = abi_names[name]
-            checked(root in roots, f"Measured root missing: {root}")
-            checked(providers[root] == [(compiler_member, "W")],
-                    f"Expected only the pinned weak ODR provider: {root}")
+            name = f"lp::static_matrix<rational, {argument_type}>::{method}({parameter}){suffix}"
+            root = abi_names.get(name)
+            if root not in roots or providers[root] != [(compiler_member, "W")]:
+                checked(method not in PIVOTS, f"Mandatory pivot witness no longer matches: {name}")
+                gaps.append({"demangled": name, "root": root,
+                             "measured": root in roots,
+                             "possible_defining_members": len(providers.get(root, ()))})
+                continue
             relations.append({
                 "root": root, "source_id": source_id, "source_path": HEADER,
                 "source_line": line, "source_column": column, "source_end_line": definition.end_point.row + 1,
@@ -159,6 +185,7 @@ def source_witness(study, result_path, module, output):
         "source_revision": REVISION,
         "tracked_git_blobs": {HEADER: header_blob, TU: translation_unit_blob},
         "llvm_nm_sha256": sha(llvm_nm), "llvm_cxxfilt_sha256": sha(cxxfilt), "relations": relations,
+        "uncredited_explicit_instantiations": gaps,
         "confirmed_llvm_roots": len(relations),
         "confirmed_distinct_lexical_production_definitions": len({row["source_id"] for row in relations}),
     }
