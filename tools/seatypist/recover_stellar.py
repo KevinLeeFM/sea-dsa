@@ -23,6 +23,11 @@ PROFILE_BUILDS = {
     "linux-tests-native-ir": "linux-tests-native-ir",
     "linux-tests-native-ir-replay": "linux-tests-native-ir",
     "linux-gperftools-shared-native-ir": "linux-gperftools-shared-native-ir",
+    "linux-prod-native-ir": "linux-prod-native-ir",
+    "linux-no-spdlog": "linux-no-spdlog",
+    "linux-thread-jitter": "linux-thread-jitter",
+    "linux-aarch64-sodium": "linux-aarch64-sodium",
+    "linux-aarch64-emulated": "linux-aarch64-emulated",
 }
 
 
@@ -77,8 +82,15 @@ def ready_vendor_rule(item):
     # generated sodium graph. Other packages can have multiple compile/link
     # commands and require their own exact prerequisite accounting.
     target = Path(item["target"])
-    if (item["configuration"] != "linux-tests-native-ir" or item["kind"] != "executable"
-        or target.parent.as_posix() != "lib/libsodium/test/default"):
+    profile = item["configuration"]
+    if profile == "linux-aarch64-sodium":
+        test_dir = "test/default"
+    elif profile in {"linux-tests-native-ir", "linux-prod-native-ir", "linux-aarch64-emulated",
+                     "linux-no-spdlog", "linux-thread-jitter"}:
+        test_dir = "lib/libsodium/test/default"
+    else:
+        return None
+    if item["kind"] != "executable" or target.parent.as_posix() != test_dir:
         return None
     directory = STELLAR / "builds" / item["configuration"] / target.parent
     if not (directory / "Makefile").is_file():
@@ -90,18 +102,20 @@ def ready_vendor_rule(item):
 def materialize_vendor(item, work):
     directory, prerequisite = ready_vendor_rule(item)
     target = Path(item["target"]).name
-    build_args = ["make", "-n", "--no-print-directory", "-j1", "V=1",
-                  f"LDFLAGS=--ld-path={LLVM}/ld.lld -Wl,--threads=1 -Wl,--save-temps=preopt", target]
+    flags = f"--ld-path={LLVM}/ld.lld -Wl,--threads=1 -Wl,--save-temps=preopt"
+    if item["configuration"].startswith("linux-aarch64-"):
+        flags += f" -L{STELLAR.resolve()}/deps/arm/usr/aarch64-linux-gnu/lib"
+    build_args = ["make", "-n", "--no-print-directory", "-j1", "V=1", "LDFLAGS=" + flags, target]
     original = run(build_args, directory)
     compile_rows = [line.strip().removesuffix(" &&\\") for line in original.splitlines()
-                    if line.lstrip().startswith("clang-ir ")]
+                    if line.split() and Path(line.split()[0]).name == "clang-ir"]
     link_rows = [line.strip() for line in original.splitlines() if " --mode=link " in line]
     if len(compile_rows) != 1 or len(link_rows) != 1:
         raise ValueError("upstream check does not have one compile and one native link")
     compile_argv = shlex.split(compile_rows[0])
     link_argv = shlex.split(link_rows[0])
     objname = target + ".o"
-    if (compile_argv[0] != "clang-ir" or "-c" not in compile_argv
+    if (Path(compile_argv[0]).name != "clang-ir" or "-c" not in compile_argv
         or compile_argv[compile_argv.index("-o") + 1] != objname
         or compile_argv[compile_argv.index("-MF") + 1] != "$depbase.Tpo"
         or link_argv[link_argv.index("-o") + 1] != target or link_argv.count(objname) != 1
