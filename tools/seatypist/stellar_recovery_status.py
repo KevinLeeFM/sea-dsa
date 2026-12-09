@@ -11,6 +11,7 @@ import tempfile
 from recover_stellar import OPTION, checked_manifest, intact_native, read, ready_vendor_rule, sha
 
 FULL_PAIR = {"paired", "paired_with_producer_gaps"}
+APP_ID = "stellar-core:linux-tests-native-ir:src/stellar-core"
 RESTORABLE = {"linux-prod-native-ir", "linux-no-spdlog", "linux-thread-jitter",
               "linux-aarch64-sodium", "linux-aarch64-emulated", "linux-libsodium-shared-native-ir"}
 
@@ -73,6 +74,7 @@ def main():
     folders = sorted(path for path in OPTION.glob("stellar-*") if path.is_dir())
     pairs, native, changed = scan_results(stellar, folders)
     counts = Counter()
+    open_duplicate_keys = defaultdict(list)
     by_configuration = defaultdict(Counter)
     results = []
     for uid, item in sorted(remaining.items()):
@@ -94,14 +96,27 @@ def main():
                 elif replay and not replay.get("exact"):
                     status = "unmatched-frozen-native-bytes"
             record = {"id": uid, "status": status, "source_route": source_route(item)}
+        if status not in FULL_PAIR:
+            open_duplicate_keys[(item["configuration"], item["sha256"])].append(uid)
         results.append(record)
         counts[status] += 1
         by_configuration[item["configuration"]][status] += 1
+    duplicates = [{"configuration": profile, "input_sha256": digest, "original_target_ids": names}
+                  for (profile, digest), names in sorted(open_duplicate_keys.items()) if len(names) > 1]
+    app = {"id": APP_ID, "classification": "separate-initial-ready-input"}
+    if APP_ID in pairs:
+        row, path = pairs[APP_ID]
+        app.update(status=row["status"], receipt=str(path.relative_to(OPTION)),
+                   queries=row["pipelines"]["seadsa"]["queries"])
+    else:
+        app["status"] = "full-alias-measurement-open"
     summary = {"signed_revision": str(args.revision.resolve().relative_to(OPTION)),
                "initial_ready_count": len(initially_ready), "initial_ready_sha256": sha(args.ready),
                "signed_original_stellar_ids": len(stellar), "additional_original_ids": len(remaining),
                "counts": counts, "by_configuration": dict(by_configuration),
-               "additional_originals": results, "changed_rebuild_registrations": changed}
+               "additional_originals": results, "changed_rebuild_registrations": changed,
+               "open_same_configuration_byte_identical_groups": duplicates,
+               "exact_original_application": app}
     data = gzip.compress((json.dumps(summary, sort_keys=True, separators=(",", ":")) + "\n").encode(), mtime=0)
     with tempfile.NamedTemporaryFile(dir=destination.parent, delete=False) as stream:
         temp = Path(stream.name)
