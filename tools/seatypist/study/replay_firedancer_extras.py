@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
 import tempfile
 
@@ -20,8 +21,14 @@ from translation_replay import checked_roots
 
 def sysroot(stack, work, arm):
     real = fd/"toolchains/sysroots"
-    target=work/"headers"
-    target.mkdir()
+    # LLVM may record a physical include directory in debug metadata.
+    # Create the historical directory exclusively, never replace an existing root.
+    real.mkdir()
+    stat = real.stat()
+    def release():
+        if not real.is_symlink() and real.is_dir() and real.stat().st_ino == stat.st_ino:
+            shutil.rmtree(real)
+    stack.callback(release)
     packages=(["libc6-dev-arm64-cross=2.39-0ubuntu8cross1","linux-libc-dev-arm64-cross=6.8.0-25.25cross1"]
               if arm else ["librocksdb-dev=8.9.1-2","librocksdb8.9=8.9.1-2",
                            "libzstd-dev=1.5.5+dfsg2-2build1.1","libzstd1=1.5.5+dfsg2-2build1.1"])
@@ -33,13 +40,14 @@ def sysroot(stack, work, arm):
         # Noble release artifacts still exist. Final LLVM identity is checked.
         packages=[p.removesuffix(".1") if p.startswith(("libzstd-dev=", "libzstd1=")) else p for p in packages]
         subprocess.run(["apt-get","download",*packages],cwd=work,check=True,stdout=subprocess.DEVNULL)
+    expected = {}
+    if arm:
+        archive = read(STUDY/"results/repository-census/firedancer/cross-gcc-packages.json")
+        expected = {r["name"]:r["sha256"] for r in archive["packages"]}
     for deb in sorted(work.glob("*.deb")):
-        subprocess.run(["dpkg-deb","-x",deb,target],check=True)
-    real.symlink_to(target,target_is_directory=True)
-    def release():
-        if real.is_symlink() and real.readlink()==target:
-            real.unlink()
-    stack.callback(release)
+        if arm and sha(deb)!=expected[deb.name.split("_",1)[0]]:
+            raise ValueError("AArch64 support package differs from the frozen package receipt")
+        subprocess.run(["dpkg-deb","-x",deb,real],check=True)
     return real
 
 
@@ -53,8 +61,11 @@ def cross_module(row, stack, work):
            "-DFD_HAS_DOUBLE=1","-DFD_HAS_ALLOCA=1","-D_XOPEN_SOURCE=700","-DFD_HAS_HOSTED=1",
            "-DFD_HAS_THREADS=1","-DFD_HAS_ATOMIC=1","-DFD_HAS_LINUX=1","-mcpu=neoverse-n2+lse+crypto+sha3",
            "-DFD_HAS_ARM=1","-DFD_HAS_NEON=1","-DFD_HAS_SVE2=1","-DFD_HAS_ARM_SHA256=1","-DFD_HAS_ARM_SHA512=1"]
-    subprocess.run([LLVM/"clang","--target="+trip,"--sysroot="+str(root),"-isystem",root/"usr"/trip/"include",
-                    *flags,"-emit-llvm","-c",row["target"],"-o",module],cwd=source,check=True)
+    for spelling in dict.fromkeys([root,STUDY/"firedancer/toolchains/sysroots"]):
+        subprocess.run([LLVM/"clang","--target="+trip,"--sysroot="+str(spelling),"-isystem",spelling/"usr"/trip/"include",
+                        *flags,"-emit-llvm","-c",row["target"],"-o",module],cwd=source,check=True)
+        if sha(module)==row["sha256"]:
+            break
     return module
 
 
