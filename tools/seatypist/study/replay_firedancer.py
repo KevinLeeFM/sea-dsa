@@ -3,6 +3,7 @@
 import argparse
 from contextlib import ExitStack
 import hashlib
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -147,6 +148,12 @@ def main():
     p.add_argument("--case", action="append", help="Run just the named registered IDs")
     p.add_argument("profile", choices=sorted(set(supported) | set(profiles())))
     args = p.parse_args()
+    assignments = OPTION / "native-profile-assignments.json"
+    if assignments.exists():
+        assigned = json.loads(assignments.read_text()).get(args.profile, args.slot)
+        if assigned != args.slot:
+            print(f"{args.profile} is assigned to worker {assigned}", flush=True)
+            return
     sweep_run.PAIRED = args.paired_driver.resolve(strict=True)
     args.observer = args.observer.resolve(strict=True)
     if min(args.reservation_mib, args.deadline) <= 0:
@@ -162,7 +169,10 @@ def main():
         raise ValueError("pinned Firedancer revision differs")
     subprocess.run(["git", "diff", "--quiet", "HEAD", "--"], cwd=source, check=True)
     rows.sort(key=lambda r: (r["kind"] != "translation-unit", r["target"], r["id"]))
-    replay(rows, args.profile, args)
+    lock = OPTION / "leases" / ("native-profile-" + args.profile + ".lock")
+    with lock.open("a+") as profile_lock:
+        fcntl.flock(profile_lock, fcntl.LOCK_EX)
+        replay(rows, args.profile, args)
 
 
 if __name__ == "__main__":
