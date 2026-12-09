@@ -2,9 +2,11 @@
 """Compare each original producer root with calibrated per-root i1 flag replay."""
 
 import argparse
+from contextlib import nullcontext
 import hashlib
 import json
 from pathlib import Path
+from unittest.mock import patch
 
 from frontend_replay import checked_roots
 from sweep_census import OPTION, read, rows, sha, write
@@ -12,14 +14,18 @@ from sweep_inputs import checked_manifest
 from sweep_run import OBSERVER, case_allocation, conduct
 
 
-def parity(item, destination, slot):
+def parity(item, destination, slot, unavailable):
     uid = item["id"]
-    paths = [destination / name for name in ("full", "per-root-i1")]
+    accelerated_dir = "reader-unavailable" if unavailable else "per-root-i1"
+    paths = [destination / "full", destination / accelerated_dir]
     results = []
     for directory, callback in zip(paths, (None, checked_roots), strict=True):
         directory.mkdir(parents=True, exist_ok=True)
         with case_allocation(directory, uid, slot, 192 * 1024**2) as reservation:
-            result = conduct(item, None, OBSERVER, 120, 192, True, directory, reservation, root_replay=callback)
+            probe = patch("frontend_replay.flag_identity", side_effect=FileNotFoundError(
+                "Deliberately unavailable in bounded fallback control")) if unavailable and callback else nullcontext()
+            with probe:
+                result = conduct(item, None, OBSERVER, 120, 192, True, directory, reservation, root_replay=callback)
         if result["status"] != "paired":
             raise RuntimeError(f"Native parity input did not complete: {uid}: {result.get('reason', result['status'])}")
         results.append(result)
@@ -43,14 +49,17 @@ def parity(item, destination, slot):
                 raise ValueError(f"Producer outcome differs for {uid}/{actual['root']}: {field}")
         probes += "frontend_rejection" in candidate
         compared += 1
-    if compared != ordinary["root_count"] or probes != controls["certified_per_root_i1_rejections"] or not probes:
-        raise ValueError(f"Native parity did not exercise the calibrated path: {uid}")
+    expected_calibration = (not unavailable and probes > 0) or (unavailable and probes == 0 and
+                            controls["probe"]["status"] == "full_fallback_for_remaining")
+    if compared != ordinary["root_count"] or probes != controls["certified_per_root_i1_rejections"] or not expected_calibration:
+        raise ValueError(f"Native parity did not exercise the selected calibrated or fallback path: {uid}")
     receipt = {"case_id": uid, "input_sha256": ordinary["input_sha256"], "root_roster_sha256": ordinary["ordered_roots_sha256"],
                "compared_original_roots": compared, "accelerated_i1_roots": probes,
                "whole_paired_comparison_sha256": ordinary["paired_result_sha256"],
                "full_result_sha256": sha(left / "result.json"), "accelerated_result_sha256": sha(right / "result.json"),
                "probe_controls_sha256": sha(right / "frontend-controls.json"), "tools": accelerated["tool_sha256"]}
-    write(destination / f"{key}.parity.json", receipt)
+    report_suffix = ".missing-reader-parity.json" if unavailable else ".parity.json"
+    write(destination / (key + report_suffix), receipt)
     return receipt
 
 
@@ -60,10 +69,11 @@ def main():
     parser.add_argument("destination", type=Path)
     parser.add_argument("id")
     parser.add_argument("--slot", type=int, choices=range(1, 9), required=True)
+    parser.add_argument("--simulate-missing-reader", action="store_true")
     args = parser.parse_args()
     if not args.destination.resolve().is_relative_to(OPTION):
         parser.error("keep native calibration receipts inside the Option 1 workspace")
-    print(json.dumps(parity(checked_manifest(args.revision)[args.id], args.destination, args.slot), sort_keys=True))
+    print(json.dumps(parity(checked_manifest(args.revision)[args.id], args.destination, args.slot, args.simulate_missing_reader), sort_keys=True))
 
 
 if __name__ == "__main__":

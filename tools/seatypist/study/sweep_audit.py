@@ -7,7 +7,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from sweep_census import OPTION, REPOS, RESULTS, STUDY, read, rows, sha, write
+from sweep_census import HASH, OPTION, REPOS, RESULTS, STUDY, read, rows, sha, write
 from sweep_source import native_protocol_links, original_links, sel4_observer_links
 from sweep_inputs import checked_manifest
 from sweep_run import name_digest
@@ -217,10 +217,28 @@ def prepare_source_links(verified, manifest, source_backfills):
 def audit(revision, runs, output, roster_backfills, source_backfills):
     manifest = checked_manifest(revision)
     attempts = defaultdict(list)
+    independently_rebuilt = []
+    unresolved_registrations = []
     verified = {}
     for run in runs:
         for path in sorted(run.glob("*/result.json")):
-            uid = read(path)["case_id"]
+            stored = read(path)
+            uid = stored["case_id"]
+            if uid not in manifest:
+                source_id, delimiter, digest = uid.rpartition("@")
+                entry = {"id": uid, "input_sha256": stored["input_sha256"],
+                         "source": path.relative_to(STUDY).as_posix(), "result_sha256": sha(path)}
+                original = manifest.get(source_id)
+                if delimiter and original and HASH.fullmatch(digest) and digest == stored["input_sha256"] and digest != original["sha256"]:
+                    rebuild = {**original, "id": uid, "sha256": digest}
+                    entry.update({"repo": original["repo"], "source_input_id": source_id,
+                                  "source_input_sha256": original["sha256"],
+                                  "measurement": audit_case(path, rebuild, roster_backfills)})
+                    independently_rebuilt.append(entry)
+                else:
+                    entry["status"] = "no_exact_input_registration_in_this_revision"
+                    unresolved_registrations.append(entry)
+                continue
             receipt = audit_case(path, manifest[uid], roster_backfills)
             attempts[uid].append(receipt)
             if receipt.get("exact_evaluator_names"):
@@ -245,6 +263,8 @@ def audit(revision, runs, output, roster_backfills, source_backfills):
         ledger.append({"id": uid, "repo": item["repo"], "sha256": item["sha256"], "status": state, "attempts": records})
     output.mkdir()
     write(output / "input-coverage.jsonl.gz", ledger, compressed=True)
+    write(output / "changed-input-measurements.jsonl.gz", independently_rebuilt, compressed=True)
+    write(output / "unresolved-registrations.jsonl.gz", unresolved_registrations, compressed=True)
     source_links = list(prepare_source_links(verified, manifest, source_backfills))
     write(output / "source-coverage.jsonl.gz", source_links, compressed=True)
     matched = defaultdict(set)
@@ -258,7 +278,11 @@ def audit(revision, runs, output, roster_backfills, source_backfills):
                "scope": "Exact alias matrix, checked root and separately reported supplier-relation coverage. The supplier reports are scoped to observed ordinary loads. Whole-module SeaDSA graph edges are not represented by this supplier ledger.",
                "target_obligations": str(revision / "target-obligations.jsonl.gz"),
                "input_coverage_sha256": sha(output / "input-coverage.jsonl.gz"),
-               "source_coverage_sha256": sha(output / "source-coverage.jsonl.gz")}
+               "source_coverage_sha256": sha(output / "source-coverage.jsonl.gz"),
+               "independent_rebuilt_input_measurements": len(independently_rebuilt),
+               "changed_input_measurement_sha256": sha(output / "changed-input-measurements.jsonl.gz"),
+               "unresolved_result_registrations": len(unresolved_registrations),
+               "unresolved_registration_sha256": sha(output / "unresolved-registrations.jsonl.gz")}
     write(output / "summary.json", summary)
     return summary
 
