@@ -2,6 +2,7 @@
 from collections import Counter
 import gzip
 import hashlib
+import importlib.util
 import json
 from pathlib import Path
 import re
@@ -12,15 +13,15 @@ import checked_value_flow as bridge
 
 OPTION = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(OPTION))
-from sweep_run import ADAPTER, FLOW_SCHEMA, encode, process_roots, sha, write  # noqa: E402
+from sweep_run import FLOW_SCHEMA, encode, process_roots, sha, write  # noqa: E402
 from sweep_inputs import LLVM  # noqa: E402
 
 
-def original_scope_dispositions(module, names, work):
+def original_scope_dispositions(module, names, work, adapter=bridge):
     """Apply the adapter's exact original-root grammar once to pending root bodies."""
     pending = set(names)
     results = {}
-    pattern = re.compile(rf"^define [^@]+@({bridge.NAME})\(")
+    pattern = re.compile(rf"^define [^@]+@({adapter.NAME})\(")
     active, lines = None, []
     top_asm = False
     with (work / "app-disassembly-stderr").open("w+") as diagnostic:
@@ -38,11 +39,11 @@ def original_scope_dispositions(module, names, work):
                 lines.append(line)
                 if line.strip() != "}":
                     continue
-                canonical = bridge.canonical_lines("".join(lines))
+                canonical = adapter.canonical_lines("".join(lines))
                 digest = hashlib.sha256("\n".join(canonical).encode()).hexdigest()
                 try:
-                    bridge.original_scope(canonical, active)
-                except bridge.Uncovered as error:
+                    adapter.original_scope(canonical, active)
+                except adapter.Uncovered as error:
                     results[active] = {"reason": str(error), "original_root_ir_sha256": digest}
                 active, lines = None, []
             if child.wait() or active:
@@ -55,14 +56,21 @@ def original_scope_dispositions(module, names, work):
 
 
 def scoped_roots(item, module, anchors, roots, layout, triple, work, stage, deadline):
-    if (sha(Path(bridge.__file__)) != anchors["adapter"] or
-        Path(bridge.__file__).resolve() != ADAPTER.resolve() or
-        sha(LLVM / "llvm-dis") != anchors["llvm_dis"]):
+    snapshot = work / "checked_value_flow.py"
+    if sha(snapshot) != anchors["adapter"] or sha(LLVM / "llvm-dis") != anchors["llvm_dis"]:
         raise ValueError("original root scope check differs from the active adapter or LLVM reader")
-    if triple != bridge.TRIPLE or layout not in (bridge.LAYOUT, bridge.MINILL_LAYOUT):
-        omitted = {name: {"reason": "uncovered original LLVM target"} for name in roots}
-    else:
-        omitted = original_scope_dispositions(module, roots, work)
+    name = "_seatypist_scope_snapshot"
+    spec = importlib.util.spec_from_file_location(name, snapshot)
+    adapter = importlib.util.module_from_spec(spec)
+    sys.modules[name] = adapter
+    try:
+        spec.loader.exec_module(adapter)
+        if triple != adapter.TRIPLE or layout not in (adapter.LAYOUT, adapter.MINILL_LAYOUT):
+            omitted = {name: {"reason": "uncovered original LLVM target"} for name in roots}
+        else:
+            omitted = original_scope_dispositions(module, roots, work, adapter)
+    finally:
+        sys.modules.pop(name)
     eligible = [name for name in roots if name not in omitted]
     ordinary = {}
     facts, envelopes = [], []

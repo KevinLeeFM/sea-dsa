@@ -279,6 +279,7 @@ def main():
     parser.add_argument("--destination", type=Path, default=OPTION / "stellar-recovered-pairs")
     parser.add_argument("--observer", type=Path, required=True)
     parser.add_argument("--paired-driver", type=Path)
+    parser.add_argument("--adapter", type=Path)
     parser.add_argument("--reservation-mib", type=int, default=640)
     parser.add_argument("--deadline", type=int, default=120)
     parser.add_argument("--slot", type=int, choices=range(1, 9), default=6)
@@ -294,6 +295,8 @@ def main():
     parser.add_argument("--scope-preflight", action="store_true",
                         help="Measure all alias queries and invoke Lean on bridge-eligible roots only")
     args = parser.parse_args()
+    if args.adapter:
+        sweep_runner.ADAPTER = args.adapter.resolve(strict=True)
     if args.paired_driver:
         sweep_runner.PAIRED = args.paired_driver.resolve(strict=True)
     args.observer = args.observer.resolve(strict=True)
