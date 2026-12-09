@@ -16,6 +16,7 @@
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/SHA256.h"
 #include "llvm/Support/SourceMgr.h"
+#include "llvm/Support/raw_ostream.h"
 
 #include <algorithm>
 
@@ -28,11 +29,28 @@ std::string hash(StringRef bytes) {
   return toHex(SHA256::hash(arrayRefFromStringRef(bytes)), true);
 }
 
+// A linked module's textual IR can be much larger than the original bitcode.
+class SHA256Stream final : public raw_ostream {
+  SHA256 digest;
+  uint64_t position = 0;
+
+  void write_impl(const char *data, size_t size) override {
+    digest.update(StringRef(data, size));
+    position += size;
+  }
+  uint64_t current_pos() const override { return position; }
+
+public:
+  std::string finish() {
+    flush();
+    return toHex(digest.final(), true);
+  }
+};
+
 std::string fingerprint(const Module &module) {
-  std::string text;
-  raw_string_ostream out(text);
-  module.print(out, nullptr);
-  return hash(out.str());
+  SHA256Stream stream;
+  module.print(stream, nullptr);
+  return stream.finish();
 }
 
 std::string operand(const Value &value) {
