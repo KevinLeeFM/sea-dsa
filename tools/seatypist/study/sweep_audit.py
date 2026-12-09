@@ -302,13 +302,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("revision", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("runs", type=Path, nargs="+")
+    parser.add_argument("runs", type=Path, nargs="*")
+    parser.add_argument("--runs-file", type=Path, help="One corpus result directory per line, relative to Option 1")
     parser.add_argument("--roster-backfill", type=Path, action="append", default=[])
     parser.add_argument("--source-backfill", type=Path, action="append", default=[])
     args = parser.parse_args()
     if args.output.exists() or not args.output.resolve().is_relative_to(OPTION):
         parser.error("select a fresh directory under Option 1")
-    summary = audit(args.revision, args.runs, args.output, args.roster_backfill, args.source_backfill)
+    runs = list(args.runs)
+    if args.runs_file:
+        runs.extend(OPTION / line.strip() for line in args.runs_file.read_text().splitlines() if line.strip())
+    if not runs or len({p.resolve() for p in runs}) != len(runs):
+        parser.error("select unique corpus result directories")
+    summary = audit(args.revision, runs, args.output, args.roster_backfill, args.source_backfill)
     print(json.dumps(summary, sort_keys=True, indent=2))
     return not summary["registered_input_coverage_complete"]
 
