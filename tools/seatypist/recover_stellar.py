@@ -238,9 +238,11 @@ def main():
     parser.add_argument("--paired-driver", type=Path)
     parser.add_argument("--reservation-mib", type=int, default=640)
     parser.add_argument("--deadline", type=int, default=120)
-    parser.add_argument("--slot", type=int, default=6)
+    parser.add_argument("--slot", type=int, choices=range(1, 9), default=6)
     parser.add_argument("--limit", type=int)
     parser.add_argument("--id", action="append")
+    parser.add_argument("--ids-file", type=Path)
+    parser.add_argument("--list-native-ready", action="store_true")
     parser.add_argument("--profile", action="append")
     parser.add_argument("--prepare-only", action="store_true")
     parser.add_argument("--vendor-checks", action="store_true")
@@ -250,6 +252,9 @@ def main():
     if args.paired_driver:
         sweep_runner.PAIRED = args.paired_driver.resolve(strict=True)
     args.observer = args.observer.resolve(strict=True)
+    requested = set(args.id or [])
+    if args.ids_file:
+        requested.update(line.strip() for line in args.ids_file.read_text().splitlines() if line.strip())
     if not args.destination.resolve().is_relative_to(OPTION):
         parser.error("result destination must be in the Option 1 study")
     items = checked_manifest(args.revision)
@@ -258,7 +263,11 @@ def main():
     cohort = [row for uid, row in items.items()
               if row["repo"] == "stellar-core" and uid not in existing
               and (not args.profile or row["configuration"] in args.profile)
-              and (not args.id or uid in args.id) and ready(row)]
+              and (not requested or uid in requested) and ready(row)]
+    if args.list_native_ready:
+        for item in sorted(cohort, key=lambda row: row["id"]):
+            print(item["id"])
+        return 0
     if not cohort:
         parser.error("no selected unqueued materialized native inputs")
     revision = run(["git", "-C", STELLAR / "sources", "rev-parse", "HEAD"], OPTION).strip()

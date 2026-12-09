@@ -202,6 +202,7 @@ def main():
     parser.add_argument("--revision", type=Path, default=OPTION / "census-20261208-r2")
     parser.add_argument("--destination", type=Path, default=OPTION / "stellar-application-r1")
     parser.add_argument("--reservation-mib", type=int, required=True)
+    parser.add_argument("--slot", type=int, choices=range(1, 9), default=6)
     parser.add_argument("--deadline", type=int, default=300)
     parser.add_argument("--producer-only", action="store_true")
     parser.add_argument("--fresh-producer-proof", action="store_true")
@@ -217,7 +218,7 @@ def main():
                     (PREVIOUS_APP_CASE / "result.json").is_file())
     if use_previous and args.destination.resolve() == PREVIOUS_APP_CASE.parent.resolve():
         parser.error("choose a separate result destination for the full paired application")
-    with case_allocation(args.destination, APP_ID, 6, args.reservation_mib * 1024**2) as lease:
+    with case_allocation(args.destination, APP_ID, args.slot, args.reservation_mib * 1024**2) as lease:
         result = conduct(item, APP, observer, args.deadline, args.reservation_mib,
                          not args.producer_only, args.destination, lease,
                          root_replay=use_previous_app_roots if use_previous else app_roots)
