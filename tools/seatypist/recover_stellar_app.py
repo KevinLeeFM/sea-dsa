@@ -7,17 +7,17 @@ import gzip
 import hashlib
 import json
 from pathlib import Path
-import re
-import subprocess
+import shutil
 import sys
 
 import checked_value_flow as bridge
 from recover_stellar import LLVM, OPTION, STELLAR, STUDY, read, sha, write
+from stellar_scope import original_scope_dispositions
 
 sys.path.insert(0, str(STUDY / "tools"))
 from root_records import RootRecords  # noqa: E402
 from sweep_run import (  # noqa: E402
-    ADAPTER, FLOW_SCHEMA, case_allocation, checked_manifest, conduct, encode, process_roots,
+    ADAPTER, FLOW_SCHEMA, case_allocation, checked_manifest, conduct, encode, name_digest, process_roots,
 )
 
 APP_ID = "stellar-core:linux-tests-native-ir:src/stellar-core"
@@ -27,6 +27,8 @@ CHECKPOINT = STELLAR / "work-tmp/tmp/case-3u0pkgqc"
 CERTIFICATES = STUDY / "results/repository-census/stellar-core"
 CTOR_REASON = "retained dynamic global constructors require an explicit initialization model"
 ROOT_READER = STUDY / "tools/root-server/root-server"
+PREVIOUS_APP_CASE = OPTION / "stellar-application-r1" / hashlib.sha256(APP_ID.encode()).hexdigest()
+PREVIOUS_SCOPE_RUNNER = "23de1f825f8da3f9d5b41d4332e28165c5d7f20f4c731786713651942230c813"
 
 
 def certificate_index(root_count, original_roster):
@@ -104,41 +106,45 @@ def check_checkpoint(roots, anchors):
                       "direct_reader_sha256": reader, "reused_proof_classes": counts}
 
 
-def original_scope_dispositions(module, names, work):
-    """Apply the adapter's exact original-root grammar once to pending root bodies."""
-    pending = set(names)
-    results = {}
-    pattern = re.compile(rf"^define [^@]+@({bridge.NAME})\(")
-    active, lines = None, []
-    top_asm = False
-    with (work / "app-disassembly-stderr").open("w+") as diagnostic:
-        with subprocess.Popen([LLVM / "llvm-dis", module, "-o", "-"], stdout=subprocess.PIPE,
-                              stderr=diagnostic, text=True, encoding="utf-8") as child:
-            for line in child.stdout:
-                if line.startswith("module asm"):
-                    top_asm = True
-                if active is None:
-                    header = pattern.match(line)
-                    if header and header[1] in pending:
-                        active = header[1]
-                        lines = [line]
-                    continue
-                lines.append(line)
-                if line.strip() != "}":
-                    continue
-                canonical = bridge.canonical_lines("".join(lines))
-                digest = hashlib.sha256("\n".join(canonical).encode()).hexdigest()
-                try:
-                    bridge.original_scope(canonical, active)
-                except bridge.Uncovered as error:
-                    results[active] = {"reason": str(error), "original_root_ir_sha256": digest}
-                active, lines = None, []
-            if child.wait() or active:
-                diagnostic.seek(0)
-                raise ValueError("LLVM exact original root scope scan failed: " + diagnostic.read()[-2000:])
-    if top_asm:
-        return {name: {"reason": "original module has unchecked assembly"} for name in names}
-    return results
+def use_previous_app_roots(item, module, anchors, roots, layout, triple, work, stage, deadline):
+    previous = read(PREVIOUS_APP_CASE / "result.json")
+    raw = PREVIOUS_APP_CASE / "root-outcomes.jsonl.gz"
+    summary = read(PREVIOUS_APP_CASE / "app-producer-reuse.json")
+    facts = read(PREVIOUS_APP_CASE / "facts.json")
+    root_tools = ("adapter", "producer", "core", "llvm_dis")
+    if (previous["status"] != "producer_stage_complete" or previous["paired_requested"] or
+        previous["case_id"] != item["id"] or previous["input_sha256"] != item["sha256"] or
+        sha(module) != APP_SHA or previous["data_layout"] != layout or previous["target_triple"] != triple or
+        previous["producer_ordered_names_sha256"] != name_digest(roots) or
+        previous["tool_sha256"]["root_replay"] != PREVIOUS_SCOPE_RUNNER or
+        any(previous["tool_sha256"][kind] != anchors[kind] for kind in root_tools) or
+        sha(raw) != previous["root_outcomes_sha256"] or
+        summary["checkpoint_sha256"] != sha(CHECKPOINT / "root-rejections.sqlite") or
+        facts["input_sha256"] != APP_SHA or facts["exclusions"] or previous["checked_facts"]):
+        raise ValueError("prior application scope and producer evidence differs from this paired invocation")
+    for name, certificate in summary["certificates"].items():
+        if sha(CERTIFICATES / name) != certificate["sha256"]:
+            raise ValueError("prior actual constructor certificate changed")
+    terminal, coverage = Counter(), Counter()
+    total = 0
+    with gzip.open(raw, "rt") as source:
+        for total, line in enumerate(source, start=1):
+            row = json.loads(line)
+            if (total > len(roots) or row["root"] != roots[total - 1] or
+                row["ordered_root_index"] != total - 1 or row["input_sha256"] != APP_SHA or
+                row["exclusions"] or row["coverage"]["status"] != "uncovered"):
+                raise ValueError("prior application root outcome outside the current exact roster")
+            terminal[row["admission"]["status"]] += 1
+            coverage[row["coverage"]["status"]] += 1
+    if total != len(roots) or terminal != previous["admission"] or coverage != previous["bridge_coverage"]:
+        raise ValueError("prior application disposition does not reconcile")
+    replayed = stage / "root-outcomes.jsonl.gz"
+    shutil.copyfile(raw, replayed)
+    if sha(replayed) != previous["root_outcomes_sha256"]:
+        raise ValueError("paired application root evidence failed exact copy validation")
+    write(stage / "app-producer-reuse.json", {**summary, "previous_case": str(PREVIOUS_APP_CASE.relative_to(OPTION)),
+          "previous_result_sha256": sha(PREVIOUS_APP_CASE / "result.json")})
+    return terminal, coverage, [], []
 
 
 def app_roots(item, module, anchors, roots, layout, triple, work, stage, deadline):
@@ -183,7 +189,7 @@ def app_roots(item, module, anchors, roots, layout, triple, work, stage, deadlin
                 coverage[record["coverage"]["status"]] += 1
                 compact.write((encode(record) + "\n").encode())
     write(stage / "app-producer-reuse.json", {**proof, "raw_input_sha256": APP_SHA,
-          "root_count": len(roots), "independent_receipts_reused": len(reused),
+          "root_count": len(roots), "verified_checkpoint_receipts_reused": len(reused),
           "scope_exclusions_with_missing_producer": len(uncovered), "fresh_producer_roots": len(residual)})
     return terminal, coverage, facts, envelopes
 
@@ -196,15 +202,21 @@ def main():
     parser.add_argument("--reservation-mib", type=int, required=True)
     parser.add_argument("--deadline", type=int, default=300)
     parser.add_argument("--producer-only", action="store_true")
+    parser.add_argument("--fresh-producer-proof", action="store_true")
     args = parser.parse_args()
     observer = args.observer.resolve(strict=True)
     if not args.destination.resolve().is_relative_to(OPTION):
         parser.error("choose a result destination inside Option 1")
     args.destination.mkdir(exist_ok=True)
     item = checked_manifest(args.revision)[APP_ID]
+    use_previous = (not args.fresh_producer_proof and not args.producer_only and
+                    (PREVIOUS_APP_CASE / "result.json").is_file())
+    if use_previous and args.destination.resolve() == PREVIOUS_APP_CASE.parent.resolve():
+        parser.error("choose a separate result destination for the full paired application")
     with case_allocation(args.destination, APP_ID, 6, args.reservation_mib * 1024**2) as lease:
         result = conduct(item, APP, observer, args.deadline, args.reservation_mib,
-                         not args.producer_only, args.destination, lease, root_replay=app_roots)
+                         not args.producer_only, args.destination, lease,
+                         root_replay=use_previous_app_roots if use_previous else app_roots)
     print(json.dumps(result, sort_keys=True))
     return int(result["status"] == "failed")
 
