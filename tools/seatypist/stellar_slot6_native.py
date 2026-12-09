@@ -4,10 +4,11 @@ import argparse
 import json
 from pathlib import Path
 import subprocess
+import shutil
 import sys
 import tempfile
 
-from recover_stellar import OPTION, STELLAR, STUDY, checked_manifest, read, sha
+from recover_stellar import OPTION, STELLAR, STUDY, checked_manifest, read, sha, write
 from stellar_recovery_status import scan_results
 
 HERE = Path(__file__).resolve().parent
@@ -83,15 +84,18 @@ def main():
         pin(ADAPTER, HERE / "checked_value_flow.py")
     if sha(OBSERVER) != OBSERVED_SHA:
         raise ValueError("native continuation observer differs from the calibrated shared observer")
+    pinned_pair = PAIR if not args.dry_run else OPTION / "shared-observer/paired.py"
+    pinned_adapter = ADAPTER if not args.dry_run else HERE / "checked_value_flow.py"
     items = checked_manifest(REVISION)
     common = [sys.executable, "-B", HERE / "recover_stellar.py", "--observer", OBSERVER,
-              "--paired-driver", PAIR, "--adapter", ADAPTER, "--destination", OUT,
+              "--paired-driver", pinned_pair, "--adapter", pinned_adapter, "--destination", OUT,
               "--revision", REVISION, "--ready", READY, "--slot", "6",
               "--reservation-mib", "448", "--scope-preflight"]
     failures = cohort(items, common, None, dry=args.dry_run) != 0
     failures |= cohort(items, common, "vendor-checks", "linux-tests-native-ir", args.dry_run) != 0
     for profile in args.profile or PROFILES:
         build = STELLAR / "builds" / profile
+        owned_before = (build / ".option1-restored-profile").is_file()
         record = OPTION / "stellar-restored-profiles" / (profile + ".json")
         if not (build / ".option1-restored-profile").is_file() or not record.is_file():
             print(json.dumps({"stage": "restore-native-profile", "profile": profile}), flush=True)
@@ -102,9 +106,20 @@ def main():
             if status:
                 failures = True
                 continue
-        failures |= cohort(items, common, "vendor-checks", profile, args.dry_run) != 0
-        failures |= cohort(items, common, "generated-checks", profile, args.dry_run) != 0
-        failures |= cohort(items, common, None, profile, args.dry_run) != 0
+        failed = cohort(items, common, "vendor-checks", profile, args.dry_run) != 0
+        failed |= cohort(items, common, "generated-checks", profile, args.dry_run) != 0
+        failed |= cohort(items, common, None, profile, args.dry_run) != 0
+        failures |= failed
+        if not args.dry_run and not failed and not owned_before:
+            marker = build / ".option1-restored-profile"
+            if not marker.is_file() or build.is_symlink():
+                raise ValueError(f"refusing to retire directory without native scheduler ownership: {build}")
+            size = sum(path.stat().st_blocks * 512 for path in build.rglob("*")
+                       if path.is_file() and not path.is_symlink())
+            shutil.rmtree(build)
+            write(OUT / "released-profiles" / (profile + ".json"),
+                  {"profile": profile, "released_file_blocks_bytes": size,
+                   "profile_build_receipt_sha256": sha(record)})
     if not args.dry_run:
         command([sys.executable, "-B", HERE / "stellar_recovery_status.py"])
     return int(failures)
