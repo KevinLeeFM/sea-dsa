@@ -55,6 +55,44 @@ def map_firedancer(item, input_path, expected_root_names):
             "relations": exact, "unmapped_roots": len(observed) - len(exact)}
 
 
+
+@lru_cache(maxsize=1)
+def protocol_mapper():
+    root = STUDY / "mandatory/protocol"
+    path = root / "source-bindings.py"
+    sys.path.insert(0, str(root))
+    try:
+        return path, runpy.run_path(str(path))["map_roots"]
+    finally:
+        sys.path.pop(0)
+
+
+def map_protocol(item, input_path, expected_root_names):
+    repo = item["repo"]
+    if repo not in ("coreMQTT", "s2n-tls"):
+        raise ValueError("No pinned protocol source inventory")
+    mapper_path, mapper = protocol_mapper()
+    records, receipt = mapper(repo, input_path)
+    identity_fields = {"lexical_inventory_sha256": "lexical-definitions.jsonl.gz",
+                       "tracked_tree_sha256": "tracked-tree.jsonl.gz"}
+    for field, file in identity_fields.items():
+        if receipt[field] != sha(REPOSITORY / repo / file):
+            raise ValueError(f"Protocol debug mapper and frozen {file} disagree")
+    if receipt["input_sha256"] != item["sha256"]:
+        raise ValueError("Protocol debug identity differs from the exact paired input")
+    observed = [row["symbol"] for row in records]
+    if len(observed) != len(expected_root_names) or set(observed) != set(expected_root_names):
+        raise ValueError("Protocol debug source inventory disagrees with measured LLVM roots")
+    lexical_rows = [{"root": row["symbol"], "source_id": row["lexical_id"],
+                     "debug_line": row["source_line"]} for row in records
+                    if row.get("source_origin") == "upstream"
+                    and row["lexical_id"].startswith(f"{repo}:{item['revision']}:")]
+    if len({row["source_id"] for row in lexical_rows}) != receipt["mapped_upstream_lexical_ids"]:
+        raise ValueError("Protocol lexical source IDs disagree with the expected source pin")
+    return {"id": item["id"], "input_sha256": item["sha256"], "source_mapper_sha256": sha(mapper_path),
+            "relations": lexical_rows, "unmapped_roots": len(observed) - len(lexical_rows),
+            "inventory_receipt": receipt}
+
 def original_links(measured):
     sources = {
         "coreMQTT": REPOSITORY / "coreMQTT/proof-production-root-source-joins.jsonl.gz",

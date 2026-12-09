@@ -196,10 +196,15 @@ def prepare_source_links(verified, manifest, source_backfills):
         case = STUDY / info["result"]
         outcome = read(case)
         mapping = case.with_name("source-map.json")
+        if not mapping.is_file():
+            mapping = case.with_name("source-map.json.gz")
         if mapping.is_file():
             if outcome["source_map_sha256"] != sha(mapping):
                 raise ValueError(f"Source mapping SHA differs: {mapping}")
-            payload = read(mapping)
+            if mapping.suffix == ".gz":
+                (_, payload), = rows(mapping)
+            else:
+                payload = read(mapping)
         else:
             for directory in source_backfills:
                 alternate = directory / f"{case.parent.name}.json"

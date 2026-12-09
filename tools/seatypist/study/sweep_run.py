@@ -345,15 +345,21 @@ def conduct(item, direct, observer, deadline, reservation_mib, pair, destination
                         raise ValueError("Paired driver source changed while evaluating")
                     record["paired_result_sha256"] = sha(output)
                     record["pipelines"] = pair_result["pipelines"]
-                    if item["repo"] == "firedancer":
-                        from sweep_source import map_firedancer
+                    if item["repo"] in ("firedancer", "coreMQTT", "s2n-tls"):
+                        from sweep_source import map_firedancer, map_protocol
+                        firedancer = item["repo"] == "firedancer"
+                        mapper = map_firedancer if firedancer else map_protocol
                         try:
-                            source_binding = map_firedancer(item, source, names)
-                        except (OSError, ValueError) as error:
+                            source_binding = mapper(item, source, names)
+                        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
                             record["source_map_gap"] = str(error)
                         else:
-                            write(stage / "source-map.json", source_binding)
-                            record["source_map_sha256"] = sha(stage / "source-map.json")
+                            mapping = stage / ("source-map.json" if firedancer else "source-map.json.gz")
+                            if firedancer:
+                                write(mapping, source_binding)
+                            else:
+                                write(mapping, [source_binding], compressed=True)
+                            record["source_map_sha256"] = sha(mapping)
                 record["historical_inventory_comparison"] = match_historical(item, names, roster_sha, pair_result)
                 if sha(source) != item["sha256"] or sha(adapter_path) != fresh_tools["adapter"]:
                     raise ValueError("Original input or adapter changed while replaying")
@@ -385,7 +391,9 @@ def main():
     parser.add_argument("--slot", type=int, choices=range(1, 9), default=1)
     parser.add_argument("--reservation-mib", type=int, required=True)
     parser.add_argument("--producer-only", action="store_true")
-    parser.add_argument("--calibrated-i1", action="store_true", help="Use the qualified exact i1 flag replay provider")
+    providers = parser.add_mutually_exclusive_group()
+    providers.add_argument("--prepared-rejections", action="store_true", help="Check each prepared root for constructor or i32 flag rejections")
+    providers.add_argument("--calibrated-i1", action="store_true", help="Use the qualified exact i1 flag replay provider")
     args = parser.parse_intermixed_args()
     if not args.destination.resolve().is_relative_to(OPTION) or min(args.deadline, args.reservation_mib) < 1:
         parser.error("select a positive deadline and a result destination inside Option 1")
@@ -408,6 +416,9 @@ def main():
     replay = None
     if args.calibrated_i1:
         from frontend_replay import checked_roots
+        replay = checked_roots
+    elif args.prepared_rejections:
+        from ordinary_flag_replay import checked_roots
         replay = checked_roots
     for uid in uids:
         try:
