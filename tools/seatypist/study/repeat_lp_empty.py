@@ -136,6 +136,23 @@ def main():
             original = z3_input(frozen, work)
         with original as (module, reconstruction):
             receipt["reconstruction"] = reconstruction
+            expected = mode["query_denominator_each_arm"]
+            inventory = case["pipelines"][args.mode]["inventory_sha256"]
+            receipt["overlay_validation_controls"] = {}
+            for arm in ("llvm-only", "guided"):
+                report = work / (arm + "-overlay-validation.json")
+                command = [observer, "-query-aa=basic", "-sea-dsa=butd-cs", "-query-shared-module-aa",
+                           module, "-use-value-flow", "-value-flow-report=" + str(report)]
+                if arm == "guided":
+                    command.append("-value-flow-facts=" + str(facts))
+                observed = capture(command, set(), work / "guard-control.gz", work)
+                if observed["queries"] != expected or observed["inventory_sha256"] != inventory:
+                    raise ValueError("Overlay validation control has a different full query inventory")
+                receipt["overlay_validation_controls"][arm] = {
+                    "command": list(map(str, command)), "run": observed,
+                    "report_sha256": sha(report), "report": read(report),
+                    "scope": "Independent preparation and overlay guard control, outside the AA repeat statistics"}
+                write(output, receipt)
             for arm in ("stock", "llvm-only", "guided"):
                 command = [observer, "-query-aa=" + args.mode, "-sea-dsa=butd-cs",
                            "-query-shared-module-aa", module]
@@ -145,8 +162,6 @@ def main():
                     command.append("-value-flow-facts=" + str(facts))
                 left, right = work / "first.gz", work / "second.gz"
                 runs = [capture(command, selected, path, work) for path in (left, right)]
-                expected = mode["query_denominator_each_arm"]
-                inventory = case["pipelines"][args.mode]["inventory_sha256"]
                 if any(run["queries"] != expected or run["definitions"] != case["root_count"]
                        or run["inventory_sha256"] != inventory for run in runs):
                     raise ValueError("The repeated full query populations differ")
