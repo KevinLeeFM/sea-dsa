@@ -35,7 +35,7 @@ import json,os,sys
 from pathlib import Path
 args=sys.argv[1:]
 if '-o' in args:
-    Path(os.environ['LINK_ARGS']).write_text(json.dumps(args))
+    Path(os.environ['LINK_ARGS']).write_text(json.dumps({'cwd':os.getcwd(),'args':args}))
 args += ['--ld-path=' + os.environ['LINK_LLD'], '-Wl,--why-extract=' + os.environ['LINK_TRACE']]
 os.execv(os.environ['LINK_CLANG'],[os.environ['LINK_CLANG'],*args])
 """)
@@ -52,24 +52,28 @@ os.execv(os.environ['LINK_CLANG'],[os.environ['LINK_CLANG'],*args])
         raise ValueError("Rust compiler did not produce its native binary")
     if tag=="fat-lto":
         return out/"main.bc"
+    invocation=read(work/"arguments.json")
+    link_directory=Path(invocation["cwd"])
     extractions={}
     with (work/"extracted.tsv").open() as f:
         for row in csv.DictReader(f,delimiter="\t"):
             m=re.fullmatch(r"(.+)\(([^()]+)\)",row["extracted"])
             if not m:raise ValueError("unrecognized native extract")
-            path=Path(m[1]).resolve()
+            path=(link_directory / m[1]).resolve()
             members=extractions.setdefault(path,[])
             if m[2] in members:raise ValueError("duplicate extracted archive member")
             members.append(m[2])
     modules=[]
     processed=set()
-    for arg in read(work/"arguments.json"):
-        native=Path(arg)
-        if native.suffix==".o" and native.name!="symbols.o" and native.is_absolute():
+    for arg in invocation["args"]:
+        if arg.startswith("-"):
+            continue
+        native=(link_directory / arg).resolve()
+        if native.suffix==".o" and native.name!="symbols.o":
             member=native.with_suffix(".bc")
             if not member.is_file():raise ValueError("missing Rust codegen unit "+str(member))
             modules.append(member)
-        elif native.is_absolute() and native.resolve() in extractions:
+        elif native in extractions:
             path=native.resolve()
             for name in extractions[path]:
                 label=hashlib.sha256((str(path)+"\0"+name).encode()).hexdigest()
