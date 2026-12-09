@@ -19,6 +19,8 @@ SUBJECT = "SeaTypist.Draft.Inference.inferCheckedModule"
 PRODUCER_SHA256 = "60b7eb8ccd7e40150b4c23ee3bdc66d26d389588ef5bc5236f67e42f3bf91c33"
 CORE_SHA256 = "fb6636daefe0c8eebaa240280abcb77527c80c6d072115630ab00b48bfb679f0"
 LLVM_DIS_SHA256 = "d06db012b9ad15ecce7dafaf5a7d78e8ef6e3fad8402b4eed3745259f1b3df7b"
+LLVM_OPT_SHA256 = "67ebe8635087b5ebe22d8f085d5e5857e431f86be9ed76576e59b86b9743c0fb"
+BITCODE_MAGICS = (b"BC\xc0\xde", b"\xde\xc0\x17\x0b")
 TRIPLE = "x86_64-unknown-linux-gnu"
 LAYOUT = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 # The frontend records a MiniLL target without the explicit i128 alignment.
@@ -251,6 +253,22 @@ def endpoint(access, bindings):
             "bound": pointer["bound"]}
 
 
+def original_llvm(input_path, llvm_dis, output, deadline):
+    with input_path.open("rb") as stream:
+        bitcode = stream.read(4) in BITCODE_MAGICS
+    if bitcode:
+        argv = [llvm_dis, input_path, "-o", "-"]
+    else:
+        verifier = llvm_dis.with_name("opt")
+        fingerprint = digest(verifier)
+        require(fingerprint == LLVM_OPT_SHA256, "original textual LLVM verifier differs")
+        output["llvm_text_reader_sha256"] = fingerprint
+        argv = [verifier, "-passes=verify", "-S", input_path, "-o", "-"]
+    status, ir, error = run(argv, deadline)
+    require(status == 0, "original exact LLVM could not be read: " + error.decode(errors="replace"))
+    return canonical_lines(ir.decode())
+
+
 def exclusions_for(root, accesses, bindings):
     exclusions = []
     compatible = 0
@@ -279,8 +297,10 @@ def admitted_exclusions(input_path, root, reply, evidence, output, llvm_dis, dea
     identity = read_json(evidence / "identity.json")
     result = read_json(evidence / "result.json")
     native = read_json(evidence / "native-response.json")
-    require(identity["input_sha256"] == output["input_sha256"] == digest(input_path)
-            == digest(evidence / "input.bc"), "checked snapshot does not match original LLVM bytes")
+    snapshots = [evidence / name for name in ("input.ll", "input.bc") if (evidence / name).is_file()]
+    require(len(snapshots) == 1 and identity["input_sha256"] == output["input_sha256"]
+            == digest(input_path) == digest(snapshots[0]),
+            "checked snapshot does not match original LLVM bytes")
     require(identity["harness_sha256"] == PRODUCER_SHA256 and identity["native_sha256"] == CORE_SHA256
             and identity["function"] == root and identity["analysis_performed"]
             and identity["analysis_input_sha256"] == digest(evidence / "analysis.ll")
@@ -302,9 +322,7 @@ def admitted_exclusions(input_path, root, reply, evidence, output, llvm_dis, dea
     require(prep["verified"] and root in prep["before"]["definitions"]
             and prep["analysis_after"] == singleton,
             "checked root has additional retained code, globals, or declarations")
-    status, ir, error = run([llvm_dis, input_path, "-o", "-"], deadline)
-    require(status == 0, "original input is not readable LLVM bitcode: " + error.decode(errors="replace"))
-    original = canonical_lines(ir.decode())
+    original = original_llvm(input_path, llvm_dis, output, deadline)
     prepared = canonical_lines((evidence / "prepared.ll").read_text())
     analysis = canonical_lines((evidence / "analysis.ll").read_text())
     original_layout = target(original, "datalayout")

@@ -1,9 +1,12 @@
 # Checked ordinary value flow
 
-`checked_value_flow.py INPUT.bc ROOT OUTPUT.json` runs the pinned SeaTypist
+`checked_value_flow.py INPUT ROOT OUTPUT.json` runs the pinned SeaTypist
 producer on the original bytes. Pass `--producer`, `--core`,
 `--formalization-root` and `--llvm-dis` explicitly. The adapter pins the
-producer, checked Lean executable and LLVM 18 reader by SHA-256. It writes an
+producer, checked Lean executable and LLVM 18 reader by SHA-256. Bitcode is
+identified by its file magic. Original textual LLVM is verified and read with
+the pinned LLVM 18 `opt` alongside `llvm-dis`. Both routes keep the exact
+original input digest and check it against the producer's snapshot. It writes an
 atomic JSON result even when the producer rejects the input or the adapter
 cannot establish coverage. The admission status and the coverage status are
 separate. The result records the original module digest, root, checked
