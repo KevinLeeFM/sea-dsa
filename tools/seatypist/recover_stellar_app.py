@@ -15,6 +15,7 @@ from recover_stellar import LLVM, OPTION, STELLAR, STUDY, read, sha, write
 from stellar_scope import original_scope_dispositions
 
 sys.path.insert(0, str(STUDY / "tools"))
+import sweep_run as sweep_runner  # noqa: E402
 from root_records import RootRecords  # noqa: E402
 from sweep_run import (  # noqa: E402
     ADAPTER, FLOW_SCHEMA, case_allocation, checked_manifest, conduct, encode, name_digest, process_roots,
@@ -197,6 +198,7 @@ def app_roots(item, module, anchors, roots, layout, triple, work, stage, deadlin
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--observer", type=Path, required=True)
+    parser.add_argument("--paired-driver", type=Path)
     parser.add_argument("--revision", type=Path, default=OPTION / "census-20261208-r2")
     parser.add_argument("--destination", type=Path, default=OPTION / "stellar-application-r1")
     parser.add_argument("--reservation-mib", type=int, required=True)
@@ -204,6 +206,8 @@ def main():
     parser.add_argument("--producer-only", action="store_true")
     parser.add_argument("--fresh-producer-proof", action="store_true")
     args = parser.parse_args()
+    if args.paired_driver:
+        sweep_runner.PAIRED = args.paired_driver.resolve(strict=True)
     observer = args.observer.resolve(strict=True)
     if not args.destination.resolve().is_relative_to(OPTION):
         parser.error("choose a result destination inside Option 1")

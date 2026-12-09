@@ -14,6 +14,7 @@ OPTION = Path(__file__).resolve().parents[3]
 STUDY = OPTION.parent
 STELLAR = STUDY / "stellar-core"
 sys.path.insert(0, str(OPTION))
+import sweep_run as sweep_runner  # noqa: E402
 from sweep_run import SweepHold, case_allocation, checked_manifest, conduct  # noqa: E402
 from stellar_scope import scoped_roots  # noqa: E402
 
@@ -213,6 +214,7 @@ def main():
     parser.add_argument("--ready", type=Path, default=OPTION / "stellar-existing-inputs.json")
     parser.add_argument("--destination", type=Path, default=OPTION / "stellar-recovered-pairs")
     parser.add_argument("--observer", type=Path, required=True)
+    parser.add_argument("--paired-driver", type=Path)
     parser.add_argument("--reservation-mib", type=int, default=640)
     parser.add_argument("--deadline", type=int, default=120)
     parser.add_argument("--slot", type=int, default=6)
@@ -223,6 +225,8 @@ def main():
     parser.add_argument("--scope-preflight", action="store_true",
                         help="Measure all alias queries and invoke Lean on bridge-eligible roots only")
     args = parser.parse_args()
+    if args.paired_driver:
+        sweep_runner.PAIRED = args.paired_driver.resolve(strict=True)
     args.observer = args.observer.resolve(strict=True)
     if not args.destination.resolve().is_relative_to(OPTION):
         parser.error("result destination must be in the Option 1 study")
